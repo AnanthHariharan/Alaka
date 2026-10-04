@@ -370,5 +370,99 @@ def reimb_link(reimbursement_id: int, expense_ids: list[int], allow_partial: boo
         typer.echo(f"Linked {len(exps)} expense(s) totalling {f(total)}.")
 
 
+def _pick(title: str, options: list[str], default: str | None = None) -> str | None:
+    typer.echo(title)
+    for n, o in enumerate(options, 1):
+        typer.echo(f"  {n:>2}. {o}" + ("  (current)" if o == default else ""))
+    ans = typer.prompt("number (Enter = keep)", default="", show_default=False).strip()
+    if not ans:
+        return default
+    return options[int(ans) - 1] if ans.isdigit() and 1 <= int(ans) <= len(options) else default
+
+
+@app.command()
+def review(audit: int = typer.Option(0, help="Review N random auto-applied items instead of the queue (measures accuracy at high confidence)"),
+           limit: int = typer.Option(0, help="Stop after N items")):
+    """Weekly review: accept (y) or correct (n) each flagged / needs-review transaction."""
+    from alaka.core.config import load_config
+    from alaka.core.db import session_scope
+    from alaka.core.money import format_cents as f
+    from alaka.review import service
+
+    cfg = load_config()
+    done = 0
+    with session_scope() as db:
+        items = service.audit_sample(db, audit) if audit else service.queue(db)
+        c = service.count(db)
+        typer.echo(f"{c['needs_review']} need review, {c['flagged']} flagged." if not audit else f"Auditing {len(items)} random auto-applied items.")
+        for n, it in enumerate(items, 1):
+            if limit and done >= limit:
+                break
+            t, c = it.tx, it.cls
+            conf = " / ".join(f"{x:.2f}" for x in (c.flow_type_conf, c.category_conf) if x is not None)
+            tags = ", ".join(k for k, v in (c.tags or {}).items() if v.get("value") is True and k != "unusualness")
+            typer.echo(f"\n[{n}/{len(items)}] {t.posted_date}  {f(t.amount_cents):>11}  {t.merchant_name or t.description}")
+            typer.echo(f"      {it.account.name} ··{it.account.mask or ''}   plaid: {t.plaid_category_detailed}")
+            typer.echo(f"      suggested: {c.flow_type}" + (f" / {c.category}" if c.category else "") + f"   confidence {conf or '-'}   [{c.source}]" + (f"   tags: {tags}" if tags else ""))
+            if c.review_reason:
+                typer.echo(f"      why: {c.review_reason}")
+            ans = typer.prompt("accept? [y]es / [n]o, correct / [s]kip / [q]uit", default="y").strip().lower()[:1]
+            if ans == "q":
+                break
+            if ans == "s":
+                continue
+            try:
+                if ans == "y":
+                    service.accept(db, t.id)
+                else:
+                    flow = _pick("What kind of money movement is it?", list(cfg.flow_types), c.flow_type)
+                    cat = _pick("Which category?", list(cfg.categories), c.category) if flow == "spending" else None
+                    always = typer.confirm("Always apply to this merchant?", default=False)
+                    _, rule = service.correct(db, cfg, t.id, flow_type=flow, category=cat, always=always)
+                    if rule:
+                        typer.echo(f"      rule saved for {rule.merchant_pattern!r}")
+                done += 1
+            except ValueError as e:
+                typer.echo(f"      cannot save: {e}")
+        typer.echo(f"\nReviewed {done}. Remaining: {service.count(db)['total']}")
+
+
+@app.command("eval")
+def eval_(labeled_by: str = typer.Option(None, help="ananth | assistant (default: all labels)")):
+    """Jev accuracy (by confidence band) vs your confirmed labels, with Plaid's categories as the baseline."""
+    from alaka.core.db import session_scope
+    from alaka.review.accuracy import accuracy
+
+    with session_scope() as db:
+        r = accuracy(db, labeled_by)
+    typer.echo(f"Confirmed labels used: {r['labeled']} ({r['labeled_by']})")
+    for name, key in (("Layer 1 (type of money movement)", "jev_layer1"), ("Layer 2 (category)", "jev_layer2")):
+        typer.echo(f"\nJev {name}")
+        for band, v in r[key].items():
+            typer.echo(f"  {band:8} n={v['n']:<4} correct={v['correct']:<4} " + (f"{v['accuracy']:.1%}" if v["accuracy"] is not None else "-"))
+    typer.echo("\nPlaid baseline (same items)")
+    for k, v in r["plaid_baseline"].items():
+        typer.echo(f"  {k:30} n={v['n']:<4} correct={v['correct']:<4} " + (f"{v['accuracy']:.1%}" if v["accuracy"] is not None else "-"))
+    typer.echo("\n" + r["note"])
+
+
+@app.command()
+def ui(port: int = 8501):
+    """Start the API (localhost:8000) and the Streamlit proof-of-concept UI (localhost:PORT)."""
+    import subprocess
+    import sys
+    import time
+
+    from alaka.core.config import ROOT
+
+    api = subprocess.Popen([sys.executable, "-m", "uvicorn", "alaka.api.main:app", "--host", "127.0.0.1", "--port", "8000"], cwd=ROOT)
+    try:
+        time.sleep(2)
+        subprocess.run([sys.executable, "-m", "streamlit", "run", "ui/app.py", "--server.address", "127.0.0.1", "--server.port", str(port),
+                        "--browser.gatherUsageStats", "false"], cwd=ROOT)
+    finally:
+        api.terminate()
+
+
 if __name__ == "__main__":
     app()

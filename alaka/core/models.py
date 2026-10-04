@@ -114,6 +114,7 @@ class Classification(Base):
     jev_model: Mapped[str | None] = mapped_column(String)
     review_status: Mapped[str] = mapped_column(String)  # one of REVIEW_STATUSES
     review_reason: Mapped[str | None] = mapped_column(String)  # why it needs a human, shown in review
+    labeled_by: Mapped[str | None] = mapped_column(String)  # user rows only: 'ananth' | 'assistant' (Claude, on Ananth's say-so)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
