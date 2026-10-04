@@ -1,0 +1,42 @@
+# Non-secret settings only. Secrets live in the macOS Keychain (service "alaka").
+plaid_env: sandbox            # sandbox | production
+data_start_date: 2026-01-01
+database_url: sqlite:///data/alaka.db
+jev_model: jev-latest
+
+thresholds:
+  auto: 0.9                   # >= apply automatically
+  review: 0.6                 # >= apply but flag; below -> needs_review
+match_window_days: 5
+refund_window_days: 90
+subscription_amount_tolerance: 0.10
+
+# Always routed to review, whatever the confidence (matched case-insensitively on merchant/description).
+ambiguous_merchants: [Amazon, Costco, Target, Walmart, Venmo, Zelle, PayPal, Cash App, ATM]
+
+employer_payer_name: null     # name on work reimbursement deposits (needed in Phase 4)
+
+# Layer 2 categories: key -> description given to Jev. Edit freely.
+categories:
+  housing: Rent or mortgage, utilities, internet and phone, home maintenance and repairs, furniture, household supplies, renters or home insurance.
+  food_and_drink: Groceries, restaurants, coffee shops, food delivery, bars and alcohol.
+  transportation: Gas and EV charging, rideshare and taxis, public transit, parking and tolls, car payments, car insurance, car maintenance and registration.
+  shopping: Clothing, electronics, general merchandise, hobby supplies.
+  subscriptions_and_software: Streaming services, software, apps, cloud storage, memberships, news subscriptions.
+  health_and_wellness: Doctors, dentists, pharmacies, fitness and gyms, personal care such as haircuts.
+  travel: Flights, hotels and lodging, car rentals, tours and activities while traveling. Not meals on trips, which are food_and_drink with the travel tag.
+  entertainment: Concerts, events and tickets, games, books, movies and other media.
+  education: Courses, tuition, learning materials.
+  gifts_and_giving: Gifts for others, charitable donations.
+  financial: Bank and card fees, interest charged, taxes, life or disability insurance.
+  cash_and_p2p: ATM withdrawals and person-to-person payments (Venmo, Zelle, PayPal, Cash App) whose purpose is unclear.
+  other: Anything that does not clearly fit above. Always goes to review.
+
+flow_types:
+  spending: Money paid to a merchant or person for goods or services.
+  income: "Money earned: salary, bonus, interest on cash accounts, or other income. Not refunds or reimbursements."
+  internal_transfer: Money moved between two of the user's own accounts (checking, savings, brokerage, HSA). Not a credit card payment.
+  credit_card_payment: A payment toward a credit card balance. Shows as an outflow from checking or a payment credit on the card.
+  investment_activity: Buys, sells, dividends, contributions or fees inside an investment or retirement account.
+  refund: A merchant returning money for an earlier purchase.
+  reimbursement: Money paid back to the user for an expense they covered, such as work expense reimbursements.
