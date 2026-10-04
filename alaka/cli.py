@@ -8,6 +8,45 @@ app = typer.Typer(help="Alaka personal finance", no_args_is_help=True)
 secrets_app = typer.Typer(help="Manage Keychain secrets (values are never printed)")
 app.add_typer(secrets_app, name="secrets")
 
+manual_app = typer.Typer(help="Manual accounts (no Plaid connection)")
+app.add_typer(manual_app, name="manual")
+
+
+@manual_app.command("add")
+def manual_add(name: str, account_class: str = typer.Option(..., "--class", help="cash|credit|investment|retirement|hsa"), subtype: str = None):
+    from alaka.core import manual
+    from alaka.core.db import session_scope
+
+    with session_scope() as db:
+        a = manual.add_manual_account(db, name, account_class, subtype)
+        typer.echo(f"Added manual account {a.id}: {a.name} ({a.account_class})")
+
+
+@manual_app.command("balance")
+def manual_balance(account_id: int, balance: str = typer.Argument(..., help="Dollars, e.g. 12345.67"), on: str = typer.Option(None, help="YYYY-MM-DD, default today")):
+    from datetime import date
+
+    from alaka.core import manual
+    from alaka.core.db import session_scope
+
+    with session_scope() as db:
+        s = manual.record_balance(db, account_id, balance, date.fromisoformat(on) if on else None)
+        typer.echo(f"Recorded {s.current_cents} cents on {s.date}")
+
+
+@manual_app.command("list")
+def manual_list():
+    from sqlalchemy import select
+
+    from alaka.core.db import session_scope
+    from alaka.core.models import Account, BalanceSnapshot
+    from alaka.core.money import format_cents
+
+    with session_scope() as db:
+        for a in db.scalars(select(Account).where(Account.is_manual)):
+            s = db.scalar(select(BalanceSnapshot).where(BalanceSnapshot.account_id == a.id).order_by(BalanceSnapshot.date.desc()))
+            typer.echo(f"{a.id}  {a.name} ({a.account_class})  " + (f"{format_cents(s.current_cents)} as of {s.date}" if s else "no balance yet"))
+
 
 @secrets_app.command("set")
 def secrets_set(name: str = typer.Argument(..., help=f"One of: {', '.join(secrets.ALL_KEYS)}")):
