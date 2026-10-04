@@ -251,3 +251,18 @@ def test_reconcile_derived_balances_and_buckets(db):
     r = spending.reconcile_account(db, 2, date(2026, 3, 1), date(2026, 3, 31))
     assert r["buckets"]["spending"]["out"] == -20000 and r["buckets"]["credit_card_payment"]["in"] == 5000
     assert r["net"] == -15000 and r["closing_balance"] == -15000 and r["opening_balance"] == 0  # -300 now, -150 spent after
+
+
+def test_user_confirmed_charge_is_still_a_refund_original(db):
+    charge = tx(db, 2, -20749, "Sunglass Hut", cat="shopping", source="user", status="confirmed")
+    refund = tx(db, 2, 20749, "SUNGLASS HUT 3070", flow="refund", d=D + timedelta(days=3))
+    assert match(db)["refunds_linked"] == 1
+    assert cur(db, refund).category == "shopping" and cur(db, charge).source == "user"
+
+
+def test_confirmed_refund_link_counts_against_original(db):
+    charge = tx(db, 2, -10000, "Zara")
+    r1 = tx(db, 2, 6000, "Zara", flow="refund", d=D + timedelta(days=1), source="user", status="confirmed")
+    db.add(Link(kind="refund", from_transaction_id=r1.id, to_transaction_id=charge.id, confirmed=True, source="user")); db.commit()
+    r2 = tx(db, 2, 6000, "Zara", flow="refund", d=D + timedelta(days=2))
+    assert match(db)["refunds_linked"] == 0 and cur(db, r2).review_status == "needs_review"  # only $40 of the charge is left

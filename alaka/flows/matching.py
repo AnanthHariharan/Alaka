@@ -73,7 +73,8 @@ class Matcher:
         self.user_final = {tid for tid, c in self.base.items() if c.source == "user" or c.review_status == "confirmed"}
         self.confirmed_links = db.scalars(select(Link).where(Link.confirmed.is_(True))).all()
         locked = {l.from_transaction_id for l in self.confirmed_links} | {l.to_transaction_id for l in self.confirmed_links if l.to_transaction_id}
-        self.txs = [t for t in txs if t.id in self.base and t.id not in self.user_final and t.id not in locked]
+        self.all = [t for t in txs if t.id in self.base]  # includes user-confirmed: they can still be refund originals
+        self.txs = [t for t in self.all if t.id not in self.user_final and t.id not in locked]
         self.used: set[int] = set()
         self.used_inv: set[int] = {l.to_investment_transaction_id for l in self.confirmed_links if l.to_investment_transaction_id}
 
@@ -156,8 +157,12 @@ class Matcher:
 
     # ------------------------------------------------------------ refunds
     def refunds(self):
-        charges = [t for t in self.txs if t.amount_cents < 0 and self.flow(t) == "spending"]
-        refunded: dict[int, int] = defaultdict(int)
+        charges = [t for t in self.all if t.amount_cents < 0 and self.flow(t) == "spending"]
+        refunded: dict[int, int] = defaultdict(int)  # already-confirmed refunds count against the original
+        amt = {t.id: t.amount_cents for t in self.all}
+        for l in self.confirmed_links:
+            if l.kind == "refund" and l.to_transaction_id:
+                refunded[l.to_transaction_id] += amt.get(l.from_transaction_id, 0)
         window = timedelta(days=self.cfg.refund_window_days)
         n = unmatched = 0
         cands = [t for t in self.txs if t.amount_cents > 0 and self.id_not_used(t) and (
