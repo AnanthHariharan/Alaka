@@ -85,5 +85,94 @@ def serve(port: int = 8000):
     uvicorn.run("alaka.api.main:app", host="127.0.0.1", port=port)
 
 
+schedule_app = typer.Typer(help="Daily sync via macOS launchd")
+app.add_typer(schedule_app, name="schedule")
+
+
+@schedule_app.command("install")
+def schedule_install(hour: int = 6, minute: int = 30, dry_run: bool = False):
+    import plistlib
+
+    from alaka import schedule
+
+    if dry_run:
+        typer.echo(plistlib.dumps(schedule.build_plist(hour, minute)).decode())
+        return
+    typer.echo(f"Installed {schedule.install(hour, minute)} (daily {hour:02d}:{minute:02d}; logs in {schedule.LOG_DIR})")
+
+
+@schedule_app.command("uninstall")
+def schedule_uninstall():
+    from alaka import schedule
+
+    typer.echo("Removed." if schedule.uninstall() else "Nothing installed.")
+
+
+@app.command()
+def sync(trigger: str = "cli", wait: int = typer.Option(90, help="Seconds to wait for a brand-new item's history")):
+    """Pull transactions, investments, liabilities and balances from Plaid."""
+    from alaka.core.db import make_engine
+    from alaka.plaid_io.client import plaid_client
+    from alaka.plaid_io.runner import SyncAlreadyRunning, run_sync
+
+    try:
+        rep = run_sync(make_engine(), plaid_client(), trigger, wait_seconds=wait)
+    except SyncAlreadyRunning:
+        typer.echo("Another sync is already running."); raise typer.Exit(2)
+    for r in rep.get("items", []):
+        parts = [f"{k}={v}" for k, v in r.items() if k in ("transactions", "investments", "liabilities", "balances")]
+        typer.echo(f"{r['institution']}: " + ("; ".join(map(str, parts)) or "-") + (f"  ERRORS {r['errors']}" if r["errors"] else ""))
+    typer.echo(f"status: {rep.get('status', rep.get('error'))}")
+    if rep.get("status") != "ok":
+        raise typer.Exit(1)
+
+
+@app.command()
+def status():
+    """Per-account coverage: transaction counts, date ranges, latest balance."""
+    from sqlalchemy import func, select
+
+    from alaka.core.db import session_scope
+    from alaka.core.models import Account, BalanceSnapshot, InvestmentTransaction, Item, Transaction
+    from alaka.core.money import format_cents
+
+    with session_scope() as db:
+        for a in db.scalars(select(Account).order_by(Account.id)):
+            n, lo, hi = db.execute(select(func.count(), func.min(Transaction.posted_date), func.max(Transaction.posted_date)).where(
+                Transaction.account_id == a.id, Transaction.removed.is_(False))).one()
+            inv = db.execute(select(func.count(), func.min(InvestmentTransaction.date)).where(InvestmentTransaction.account_id == a.id)).one()
+            b = db.scalar(select(BalanceSnapshot).where(BalanceSnapshot.account_id == a.id).order_by(BalanceSnapshot.date.desc()))
+            inst = db.get(Item, a.item_id).institution_name if a.item_id else "manual"
+            line = f"{inst} / {a.name} ··{a.mask or ''} [{a.account_class}]  txns={n} {lo or ''}..{hi or ''}"
+            if inv[0]:
+                line += f"  inv_txns={inv[0]} from {inv[1]}"
+            line += f"  balance={format_cents(b.current_cents) if b and b.current_cents is not None else '-'}"
+            typer.echo(line)
+
+
+@app.command()
+def txns(account_id: int, month: str = typer.Argument(..., help="YYYY-MM"), pending: bool = True):
+    """List one account's transactions for a month, with totals, to check against a statement."""
+    from datetime import date
+
+    from sqlalchemy import select
+
+    from alaka.core.db import session_scope
+    from alaka.core.models import Transaction
+    from alaka.core.money import format_cents
+
+    y, m = map(int, month.split("-"))
+    lo, hi = date(y, m, 1), date(y + (m == 12), m % 12 + 1, 1)
+    with session_scope() as db:
+        q = select(Transaction).where(Transaction.account_id == account_id, Transaction.posted_date >= lo,
+                                      Transaction.posted_date < hi, Transaction.removed.is_(False)).order_by(Transaction.posted_date)
+        rows = [t for t in db.scalars(q) if pending or not t.pending]
+        out = sum(t.amount_cents for t in rows if t.amount_cents < 0 and not t.pending)
+        inn = sum(t.amount_cents for t in rows if t.amount_cents > 0 and not t.pending)
+        for t in rows:
+            typer.echo(f"{t.posted_date}  {format_cents(t.amount_cents):>12}  {'PENDING ' if t.pending else ''}{t.merchant_name or t.description}")
+        typer.echo(f"\n{len(rows)} rows | posted money out {format_cents(out)} | posted money in {format_cents(inn)} | net {format_cents(out + inn)}")
+
+
 if __name__ == "__main__":
     app()

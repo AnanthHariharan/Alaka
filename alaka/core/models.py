@@ -147,3 +147,28 @@ class JevCache(Base):
     answer: Mapped[dict] = mapped_column(JSON)
     model: Mapped[str | None] = mapped_column(String)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class CreditLiability(Base):
+    """Latest card details from /liabilities/get (one row per credit account, upserted)."""
+    __tablename__ = "credit_liabilities"
+    account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
+    next_payment_due_date: Mapped[date | None] = mapped_column(Date)
+    minimum_payment_cents: Mapped[int | None] = mapped_column(Integer)
+    last_statement_balance_cents: Mapped[int | None] = mapped_column(Integer)  # amount owed, positive
+    last_statement_issue_date: Mapped[date | None] = mapped_column(Date)
+    last_payment_cents: Mapped[int | None] = mapped_column(Integer)
+    last_payment_date: Mapped[date | None] = mapped_column(Date)
+    is_overdue: Mapped[bool | None] = mapped_column(Boolean)
+    aprs: Mapped[list | None] = mapped_column(JSON)
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class SyncRun(Base):
+    __tablename__ = "sync_runs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    trigger: Mapped[str] = mapped_column(String)  # cli | api | schedule
+    started_at: Mapped[datetime] = mapped_column(DateTime)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+    status: Mapped[str] = mapped_column(String)  # running | ok | partial | failed
+    report: Mapped[dict | None] = mapped_column(JSON)
