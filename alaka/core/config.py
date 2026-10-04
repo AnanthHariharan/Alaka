@@ -2,6 +2,8 @@ from datetime import date
 from functools import lru_cache
 from pathlib import Path
 
+import os
+
 import yaml
 from pydantic import BaseModel
 
@@ -37,4 +39,8 @@ class Config(BaseModel):
 @lru_cache
 def load_config(path: Path | None = None) -> Config:
     p = path or ROOT / "config.yaml"
-    return Config(**(yaml.safe_load(p.read_text()) or {}))
+    data = yaml.safe_load(p.read_text()) or {}
+    for env_name, key in (("ALAKA_DATABASE_URL", "database_url"), ("ALAKA_PLAID_ENV", "plaid_env")):
+        if os.environ.get(env_name):
+            data[key] = os.environ[env_name]
+    return Config(**data)

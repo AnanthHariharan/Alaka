@@ -1,5 +1,5 @@
 # Non-secret settings only. Secrets live in the macOS Keychain (service "alaka").
-plaid_env: sandbox            # sandbox | production
+plaid_env: production       # sandbox | production (override with ALAKA_PLAID_ENV)
 data_start_date: 2026-01-01
 database_url: sqlite:///data/alaka.db
 jev_model: jev-latest

@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alaka · Connect accounts</title>
+<style>
+  :root { --bg:#fafaf9; --fg:#1c1917; --muted:#78716c; --card:#fff; --line:#e7e5e4; --accent:#0f766e; --bad:#b91c1c; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0c0a09; --fg:#f5f5f4; --muted:#a8a29e; --card:#1c1917; --line:#292524; --accent:#2dd4bf; --bad:#f87171; } }
+  body { font:15px/1.5 system-ui,sans-serif; background:var(--bg); color:var(--fg); max-width:760px; margin:2rem auto; padding:0 16px; }
+  h1 { font-size:1.4rem; } h2 { font-size:1rem; margin-top:2rem; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 16px; margin:8px 0; }
+  .row { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+  button { font:inherit; background:var(--accent); color:#fff; border:0; border-radius:8px; padding:8px 14px; cursor:pointer; }
+  button.secondary { background:transparent; color:var(--fg); border:1px solid var(--line); }
+  .muted { color:var(--muted); font-size:.9rem; } .bad { color:var(--bad); }
+  #msg { min-height:1.5rem; margin-top:1rem; }
+</style>
+</head>
+<body>
+<h1>Connect accounts</h1>
+<p class="muted">Each institution is linked once. Already-connected institutions are blocked before you enter credentials.</p>
+
+<h2>Connected</h2>
+<div id="items"></div>
+
+<h2>Link a new institution</h2>
+<div class="card row"><div><b>Bank &amp; cards</b><div class="muted">Chase (checking + Freedom), American Express (both cards), Wealthfront</div></div><button data-kind="bank">Link</button></div>
+<div class="card row"><div><b>Investments</b><div class="muted">Charles Schwab: select <b>both</b> Brokerage and IRA in this one session. Human Interest 401(k) also goes here.</div></div><button data-kind="investments">Link</button></div>
+<div class="card row"><div><b>HSA (try Rippling)</b><div class="muted">Search "Rippling" in Link. If no HSA account appears, use manual balances instead.</div></div><button data-kind="hsa">Link</button></div>
+<div id="msg" class="muted"></div>
+
+<script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js"></script>
+<script>
+const $ = (s) => document.querySelector(s);
+const msg = (t, bad) => { const m = $("#msg"); m.textContent = t; m.className = bad ? "bad" : "muted"; };
+const api = async (path, body) => {
+  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: {"content-type":"application/json"}, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.detail || r.statusText);
+  return j;
+};
+let connected = new Set();
+
+async function refresh() {
+  const items = await api("/api/items");
+  connected = new Set(items.map(i => i.institution_id).filter(Boolean));
+  const box = $("#items"); box.replaceChildren();
+  if (!items.length) { box.innerHTML = '<div class="muted">Nothing linked yet.</div>'; }
+  for (const i of items) {
+    const d = document.createElement("div"); d.className = "card row";
+    const l = document.createElement("div");
+    const b = document.createElement("b"); b.textContent = i.institution; l.append(b);
+    const s = document.createElement("div"); s.className = "muted";
+    s.textContent = `${i.status} · ` + i.accounts.map(a => `${a.name}${a.mask ? " ··" + a.mask : ""} (${a.class})`).join(", ");
+    l.append(s); d.append(l);
+    if (i.status !== "healthy") {
+      const btn = document.createElement("button"); btn.className = "secondary"; btn.textContent = "Reconnect";
+      btn.onclick = () => reconnect(i.id); d.append(btn);
+    }
+    box.append(d);
+  }
+}
+
+function open(token, { onSuccess }) {
+  const handler = Plaid.create({
+    token,
+    onSuccess,
+    onEvent: (name, meta) => {
+      if (name === "SELECT_INSTITUTION" && connected.has(meta.institution_id)) {
+        handler.exit({ force: true });
+        msg(`${meta.institution_name} is already connected. Use Reconnect if it needs repair.`, true);
+      }
+    },
+    onExit: (err) => { if (err) msg(`Link closed: ${err.error_code || "error"}`, true); },
+  });
+  handler.open();
+}
+
+async function link(kind) {
+  try {
+    const { link_token } = await api("/api/link/token", { kind });
+    open(link_token, { onSuccess: async (public_token, meta) => {
+      try {
+        const it = await api("/api/link/exchange", { public_token, institution_id: meta.institution?.institution_id, institution_name: meta.institution?.name || "Unknown" });
+        msg(`Linked ${it.institution} (${it.accounts.length} accounts).`);
+        await refresh();
+      } catch (e) { msg(e.message, true); }
+    }});
+  } catch (e) { msg(e.message, true); }
+}
+
+async function reconnect(id) {
+  try {
+    const { link_token } = await api(`/api/items/${id}/reconnect-token`, {});
+    open(link_token, { onSuccess: async () => { await api(`/api/items/${id}/refresh-status`, {}); msg("Reconnected."); await refresh(); } });
+  } catch (e) { msg(e.message, true); }
+}
+
+document.querySelectorAll("button[data-kind]").forEach(b => b.onclick = () => link(b.dataset.kind));
+refresh().catch(e => msg(e.message, true));
+</script>
+</body>
+</html>

@@ -1,8 +1,6 @@
 """Phase 0 pre-flight checks. Prints only non-secret facts."""
 import time
 
-import plaid
-from plaid.api import plaid_api
 from plaid.model.country_code import CountryCode
 from plaid.model.institutions_search_request import InstitutionsSearchRequest
 from plaid.model.institutions_search_request_options import InstitutionsSearchRequestOptions
@@ -12,18 +10,10 @@ from plaid.model.item_public_token_exchange_request import ItemPublicTokenExchan
 from plaid.model.item_remove_request import ItemRemoveRequest
 
 from alaka.core import secrets
+from alaka.plaid_io.client import plaid_client
 
 INSTITUTION_QUERIES = ["Chase", "American Express", "Charles Schwab", "Wealthfront", "Human Interest", "Elevate", "Rippling"]
 PRODUCTS = ["transactions", "investments", "liabilities"]
-
-
-def plaid_client(env: str) -> plaid_api.PlaidApi:
-    secret = secrets.require(secrets.PLAID_SECRET_SANDBOX if env == "sandbox" else secrets.PLAID_SECRET_PRODUCTION)
-    cfg = plaid.Configuration(
-        host=plaid.Environment.Sandbox if env == "sandbox" else plaid.Environment.Production,
-        api_key={"clientId": secrets.require(secrets.PLAID_CLIENT_ID), "secret": secret},
-    )
-    return plaid_api.PlaidApi(plaid.ApiClient(cfg))
 
 
 def check_sandbox() -> str:

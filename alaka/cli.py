@@ -38,5 +38,13 @@ def preflight(env: str = typer.Option("sandbox", help="sandbox | production (ins
             typer.echo(f"== {name} FAILED: {type(e).__name__}: {str(e)[:300]}")
 
 
+@app.command()
+def serve(port: int = 8000):
+    """Run the API + Link page on localhost only (http://localhost:PORT/link)."""
+    import uvicorn
+
+    uvicorn.run("alaka.api.main:app", host="127.0.0.1", port=port)
+
+
 if __name__ == "__main__":
     app()
