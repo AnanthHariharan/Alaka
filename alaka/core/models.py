@@ -110,9 +110,10 @@ class Classification(Base):
     category: Mapped[str | None] = mapped_column(String)
     category_conf: Mapped[float | None]
     tags: Mapped[dict] = mapped_column(JSON, default=dict)  # {tag: {"value": bool|float, "conf": float}}
-    source: Mapped[str] = mapped_column(String)  # rule | jev | user
+    source: Mapped[str] = mapped_column(String)  # rule | jev | user | match (written by flows/matching)
     jev_model: Mapped[str | None] = mapped_column(String)
     review_status: Mapped[str] = mapped_column(String)  # one of REVIEW_STATUSES
+    review_reason: Mapped[str | None] = mapped_column(String)  # why it needs a human, shown in review
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
@@ -127,12 +128,18 @@ class Rule(Base):
 
 
 class Link(Base):
+    """A matched pair. Direction: card_payment/transfer = outflow -> inflow; refund = refund -> original charge;
+    reimbursement = reimbursement inflow -> covered expense (one row per expense).
+    The counterpart is either a transaction or (transfers to/from Schwab) an investment transaction."""
     __tablename__ = "links"
     id: Mapped[int] = mapped_column(primary_key=True)
     kind: Mapped[str] = mapped_column(String)  # transfer | card_payment | refund | reimbursement
-    from_transaction_id: Mapped[int] = mapped_column(ForeignKey("transactions.id"))
-    to_transaction_id: Mapped[int] = mapped_column(ForeignKey("transactions.id"))
-    confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
+    from_transaction_id: Mapped[int] = mapped_column(ForeignKey("transactions.id"), index=True)
+    to_transaction_id: Mapped[int | None] = mapped_column(ForeignKey("transactions.id"), index=True)
+    to_investment_transaction_id: Mapped[int | None] = mapped_column(ForeignKey("investment_transactions.id"))
+    confirmed: Mapped[bool] = mapped_column(Boolean, default=False)  # user-confirmed links survive re-matching
+    source: Mapped[str] = mapped_column(String, default="auto")  # auto | user
+    note: Mapped[str | None] = mapped_column(String)
 
 
 class Budget(Base):

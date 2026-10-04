@@ -26,7 +26,8 @@ class Config(BaseModel):
     refund_window_days: int = 90
     subscription_amount_tolerance: float = 0.10
     ambiguous_merchants: list[str] = []
-    employer_payer_name: str | None = None
+    employer_names: list[str] = []
+    reimbursement_patterns: list[str] = []
     categories: dict[str, str] = {}
     flow_types: dict[str, str] = {}
 

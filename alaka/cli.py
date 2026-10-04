@@ -223,5 +223,152 @@ def classify(redo: bool = typer.Option(False, help="Re-classify everything (new 
         typer.echo(json.dumps(distribution(db), indent=2))
 
 
+def _period(month: str, start: str | None, end: str | None):
+    from datetime import date, timedelta
+
+    y, m = map(int, month.split("-"))
+    lo, hi = date(y, m, 1), date(y + (m == 12), m % 12 + 1, 1) - timedelta(days=1)
+    return (date.fromisoformat(start) if start else lo), (date.fromisoformat(end) if end else hi)
+
+
+@app.command()
+def match():
+    """Match card payments, transfers, refunds and reimbursements; send unmatched transfer-likes to review."""
+    import json
+
+    from alaka.core.config import load_config
+    from alaka.core.db import session_scope
+    from alaka.flows.matching import run_matching
+
+    with session_scope() as db:
+        typer.echo(json.dumps(run_matching(db, load_config()), indent=2))
+
+
+@app.command()
+def spending(month: str = typer.Argument(..., help="YYYY-MM"), start: str = typer.Option(None), end: str = typer.Option(None),
+             account: int = typer.Option(None), pending: bool = False):
+    """Gross / net-of-refunds / net-of-reimbursements spending by category."""
+    from alaka.core.db import session_scope
+    from alaka.core.money import format_cents as f
+    from alaka.insights.spending import spending_summary
+
+    lo, hi = _period(month, start, end)
+    with session_scope() as db:
+        s = spending_summary(db, lo, hi, [account] if account else None, pending)
+    typer.echo(f"Spending {lo} .. {hi}")
+    typer.echo(f"{'category':28} {'gross':>11} {'refunds':>10} {'net':>11} {'reimbursed':>11} {'net-of-reimb':>13}")
+    for k, v in sorted(s["by_category"].items(), key=lambda kv: -kv[1]["gross"]):
+        typer.echo(f"{k:28} {f(v['gross']):>11} {f(v['refunds']):>10} {f(v['net']):>11} {f(v['reimbursed']):>11} {f(v['net_of_reimbursed']):>13}")
+    typer.echo(f"{'TOTAL':28} {f(s['gross']):>11} {f(s['refunds']):>10} {f(s['net']):>11} {f(s['reimbursements']):>11} {f(s['net_of_reimbursements']):>13}")
+    typer.echo(f"(reimbursements not yet linked to expenses: {f(s['reimbursements_unallocated'])};"
+               f" items awaiting review in period: {s['unresolved']['count']}, of which spending {f(s['unresolved']['spending_cents'])})")
+
+
+@app.command()
+def reconcile(month: str = typer.Argument(..., help="YYYY-MM"), account: int = typer.Option(None),
+              start: str = typer.Option(None, help="YYYY-MM-DD, e.g. a statement's first day"),
+              end: str = typer.Option(None, help="YYYY-MM-DD, e.g. a statement's closing date")):
+    """Break an account's activity into spending / payments / transfers / refunds... to tie to a statement."""
+    from sqlalchemy import select
+
+    from alaka.core.db import session_scope
+    from alaka.core.models import Account, Transaction
+    from alaka.core.money import format_cents as f
+    from alaka.insights.spending import reconcile_account
+
+    lo, hi = _period(month, start, end)
+    with session_scope() as db:
+        ids = [account] if account else [a.id for a in db.scalars(select(Account).where(Account.is_manual.is_(False))) if
+                                         db.scalar(select(Transaction.id).where(Transaction.account_id == a.id).limit(1))]
+        for aid in ids:
+            r = reconcile_account(db, aid, lo, hi)
+            typer.echo(f"\n=== {r['account']} ··{r['mask']} [{r['class']}]  {lo} .. {hi}")
+            if r["opening_balance"] is not None:
+                owed = r["class"] == "credit"
+                fmt = (lambda c: f"{f(-c)} owed") if owed else f
+                typer.echo(f"derived opening balance {fmt(r['opening_balance'])}   derived closing balance {fmt(r['closing_balance'])}"
+                           f"   (from the {r['balance_anchor'][0]} balance)")
+            typer.echo(f"{'classified as':22} {'count':>5} {'money out':>12} {'money in':>12}")
+            for k, b in sorted(r["buckets"].items()):
+                typer.echo(f"{k:22} {b['count']:>5} {f(b['out']):>12} {f(b['in']):>12}")
+            typer.echo(f"{'TOTAL':22} {sum(b['count'] for b in r['buckets'].values()):>5} {f(r['total_out']):>12} {f(r['total_in']):>12}   net {f(r['net'])}")
+            if r["pending"]:
+                typer.echo("pending (not in posted totals/balance): " + "; ".join(f"{d} {f(c)} {m[:20]}" for d, c, m in r["pending"]))
+            if r["needs_review_in_period"]:
+                typer.echo(f"{r['needs_review_in_period']} transaction(s) in this period await review")
+
+
+reimb_app = typer.Typer(help="Work reimbursements (BREX REIMB): see candidates, link them to expenses")
+app.add_typer(reimb_app, name="reimbursements")
+
+
+@reimb_app.callback(invoke_without_command=True)
+def reimb_list(ctx: typer.Context):
+    """List reimbursements, whether they're linked, and exact-sum candidate expense sets for the unlinked ones."""
+    if ctx.invoked_subcommand:
+        return
+    from sqlalchemy import select
+
+    from alaka.core.config import load_config
+    from alaka.core.db import session_scope
+    from alaka.core.models import Link, Transaction
+    from alaka.core.money import format_cents as f
+    from alaka.flows.matching import reimbursement_candidates
+
+    pats = [p.lower() for p in load_config().reimbursement_patterns]
+    with session_scope() as db:
+        for t in db.scalars(select(Transaction).where(Transaction.amount_cents > 0, Transaction.removed.is_(False)).order_by(Transaction.posted_date)):
+            if not any(p in t.description.lower() for p in pats):
+                continue
+            exp = [l.to_transaction_id for l in db.scalars(select(Link).where(Link.kind == "reimbursement", Link.from_transaction_id == t.id))]
+            typer.echo(f"\n#{t.id}  {t.posted_date}  {f(t.amount_cents)}  {t.description[:50]}  ->  " + (f"linked to {len(exp)} expense(s) {exp}" if exp else "NOT LINKED"))
+            if exp:
+                continue
+            cands = reimbursement_candidates(db, t)
+            if not cands:
+                typer.echo(f"   no combination of up to 3 expenses adds up exactly. See candidates: alaka reimbursements show {t.id} ; then link with --allow-partial if only some expenses are known")
+            for n, cmb in enumerate(cands, 1):
+                typer.echo(f"   option {n}: ids {[x.id for x in cmb]}  " + " + ".join(f"{(x.merchant_name or x.description)[:14]} {f(-x.amount_cents)} ({x.posted_date})" for x in cmb))
+            if cands:
+                typer.echo(f"   link one with: alaka reimbursements link {t.id} <expense ids>")
+
+
+@reimb_app.command("show")
+def reimb_show(reimbursement_id: int, days: int = 90):
+    """List expenses (travel/transport first) from the prior N days that this reimbursement could have covered."""
+    from alaka.classify.pipeline import current_classification
+    from alaka.core.db import session_scope
+    from alaka.core.models import Transaction
+    from alaka.core.money import format_cents as f
+    from alaka.flows.matching import expense_pool
+
+    with session_scope() as db:
+        r = db.get(Transaction, reimbursement_id)
+        typer.echo(f"#{r.id} {r.posted_date} {f(r.amount_cents)} {r.description[:40]}")
+        for t in sorted(expense_pool(db, r, days), key=lambda t: t.posted_date):
+            c = current_classification(db, t.id)
+            typer.echo(f"  id {t.id:<5} {t.posted_date}  {f(-t.amount_cents):>9}  {(t.merchant_name or t.description)[:28]:28} {c.category}")
+
+
+@reimb_app.command("link")
+def reimb_link(reimbursement_id: int, expense_ids: list[int], allow_partial: bool = typer.Option(False, help="Allow expenses to sum to less than the reimbursement")):
+    """Record (as confirmed) which expenses a reimbursement covered."""
+    from alaka.core.db import session_scope
+    from alaka.core.models import Link, Transaction
+    from alaka.core.money import format_cents as f
+
+    with session_scope() as db:
+        r = db.get(Transaction, reimbursement_id)
+        exps = [db.get(Transaction, i) for i in expense_ids]
+        if not r or r.amount_cents <= 0 or any(e is None or e.amount_cents >= 0 for e in exps):
+            raise typer.BadParameter("first id must be a reimbursement inflow and the rest expense outflows")
+        total = sum(-e.amount_cents for e in exps)
+        if total != r.amount_cents and not (allow_partial and total < r.amount_cents):
+            raise typer.BadParameter(f"expenses total {f(total)} but the reimbursement is {f(r.amount_cents)}")
+        for e in exps:
+            db.add(Link(kind="reimbursement", from_transaction_id=r.id, to_transaction_id=e.id, confirmed=True, source="user"))
+        typer.echo(f"Linked {len(exps)} expense(s) totalling {f(total)}.")
+
+
 if __name__ == "__main__":
     app()

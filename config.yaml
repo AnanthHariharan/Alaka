@@ -15,7 +15,10 @@ subscription_amount_tolerance: 0.10
 # Always routed to review, whatever the confidence (matched case-insensitively on merchant/description).
 ambiguous_merchants: [Amazon, Costco, Target, Walmart, Venmo, Zelle, PayPal, Cash App, ATM]
 
-employer_payer_name: null     # name on work reimbursement deposits (needed in Phase 4)
+# Work reimbursements: an inflow containing one of these patterns is a reimbursement (not income).
+# If it also contains an employer name it is trusted; otherwise it is flagged for review.
+reimbursement_patterns: [BREX REIMB]
+employer_names: [Blee, Inreal]   # same company; the legal name changed
 
 # Layer 2 categories: key -> description given to Jev. Edit freely.
 categories:
