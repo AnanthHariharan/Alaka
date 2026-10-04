@@ -3,6 +3,7 @@ plaid_env: production       # sandbox | production (override with ALAKA_PLAID_EN
 data_start_date: 2026-01-01
 database_url: sqlite:///data/alaka.db
 jev_model: jev-latest
+jev_concurrency: 8
 
 thresholds:
   auto: 0.9                   # >= apply automatically

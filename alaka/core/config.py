@@ -20,6 +20,7 @@ class Config(BaseModel):
     data_start_date: date = date(2026, 1, 1)
     database_url: str = "sqlite:///data/alaka.db"
     jev_model: str = "jev-latest"
+    jev_concurrency: int = 8
     thresholds: Thresholds = Thresholds()
     match_window_days: int = 5
     refund_window_days: int = 90

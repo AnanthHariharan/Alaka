@@ -174,5 +174,54 @@ def txns(account_id: int, month: str = typer.Argument(..., help="YYYY-MM"), pend
         typer.echo(f"\n{len(rows)} rows | posted money out {format_cents(out)} | posted money in {format_cents(inn)} | net {format_cents(out + inn)}")
 
 
+rules_app = typer.Typer(help="Merchant rules (normally created from review corrections)")
+app.add_typer(rules_app, name="rules")
+
+
+@rules_app.command("add")
+def rules_add(pattern: str, flow_type: str = typer.Option(None), category: str = typer.Option(None)):
+    from alaka.core.config import load_config
+    from alaka.core.db import session_scope
+    from alaka.core.models import Rule
+
+    cfg = load_config()
+    if flow_type and flow_type not in cfg.flow_types or category and category not in cfg.categories:
+        raise typer.BadParameter("unknown flow_type or category (see config.yaml)")
+    with session_scope() as db:
+        db.add(Rule(merchant_pattern=pattern, flow_type=flow_type, category=category))
+    typer.echo("Rule added. It applies the next time transactions are classified (alaka classify --redo).")
+
+
+@rules_app.command("list")
+def rules_list():
+    from sqlalchemy import select
+
+    from alaka.core.db import session_scope
+    from alaka.core.models import Rule
+
+    with session_scope() as db:
+        for r in db.scalars(select(Rule)):
+            typer.echo(f"{r.id}  {r.merchant_pattern!r} -> type={r.flow_type} category={r.category} tags={r.tags}")
+
+
+@app.command()
+def classify(redo: bool = typer.Option(False, help="Re-classify everything (new rows; old ones kept)"),
+             no_cache: bool = typer.Option(False, help="Ask Jev again even if cached (use after a model upgrade)"),
+             limit: int = typer.Option(None, help="Only the first N transactions")):
+    """Classify transactions with rules + Jev. Only unclassified ones unless --redo."""
+    import json
+
+    from alaka.classify.jev import JevClient
+    from alaka.classify.pipeline import distribution, run_classification
+    from alaka.core.config import load_config
+    from alaka.core.db import session_scope
+
+    cfg = load_config()
+    with session_scope() as db:
+        rep = run_classification(db, JevClient(cfg.jev_model, cfg.jev_concurrency), cfg, redo=redo, use_cache=not no_cache, limit=limit)
+        typer.echo(json.dumps(rep, indent=2))
+        typer.echo(json.dumps(distribution(db), indent=2))
+
+
 if __name__ == "__main__":
     app()
