@@ -453,8 +453,14 @@ def ui(port: int = 8501):
     import sys
     import time
 
+    import socket
+
     from alaka.core.config import ROOT
 
+    with socket.socket() as probe:
+        if probe.connect_ex(("127.0.0.1", 8000)) == 0:
+            typer.echo("Port 8000 is already in use (an old `alaka serve`?). Stop it first, or the UI would talk to a stale API.")
+            raise typer.Exit(1)
     api = subprocess.Popen([sys.executable, "-m", "uvicorn", "alaka.api.main:app", "--host", "127.0.0.1", "--port", "8000"], cwd=ROOT)
     try:
         time.sleep(2)
