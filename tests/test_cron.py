@@ -127,3 +127,29 @@ def test_sync_now_conflict_marks_the_run_and_returns_409(monkeypatch):
     app.dependency_overrides[deps.get_engine] = lambda: eng
     assert TestClient(app).post("/api/sync").status_code == 409
     assert db.query(SyncRun).one().status == "failed"
+
+
+# ---- authentication must come before ANYTHING else is touched (no secret lookups, no Plaid client, no DB)
+
+def test_unauthenticated_requests_never_reach_dependencies(monkeypatch):
+    """Regression: dependencies used to resolve before the bearer check, so a stranger could trigger secret lookups
+    and got a 500 (not a 401) when a Plaid secret was missing."""
+    touched = []
+    monkeypatch.setenv("CRON_SECRET", SECRET)
+    monkeypatch.setattr(cron, "get_plaid", lambda: touched.append("plaid"))
+    app = create_app(Config(env="local"))
+    from alaka.api import deps
+    app.dependency_overrides[deps.get_plaid] = lambda: touched.append("plaid") or object()
+    app.dependency_overrides[deps.get_engine] = lambda: touched.append("engine") or object()
+    c = TestClient(app, raise_server_exceptions=False)
+    assert c.get("/api/cron/refresh").status_code == 401
+    assert c.get("/api/cron/refresh", headers=auth("wrong")).status_code == 401
+    assert touched == []                                              # nothing was built for an unauthenticated caller
+
+
+def test_missing_plaid_secrets_do_not_turn_a_bad_request_into_a_500(monkeypatch):
+    monkeypatch.setenv("CRON_SECRET", SECRET)
+    c = TestClient(create_app(Config(env="local")), raise_server_exceptions=False)     # real dependencies, no Plaid secrets at all
+    assert c.get("/api/cron/refresh").status_code == 401
+    monkeypatch.delenv("CRON_SECRET")
+    assert c.get("/api/cron/refresh").status_code == 503

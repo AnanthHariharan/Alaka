@@ -1,0 +1,60 @@
+name: Nightly encrypted backup
+
+# Writes an age-encrypted logical backup of the database to a private Cloudflare R2 bucket, then prunes old ones
+# (30 days of dailies + the first of each of 12 months) and pings the dead-man switch. Only the PUBLIC age key is here:
+# these jobs cannot read their own backups. Restore tests are run by a human with the private key.
+
+on:
+  schedule:
+    - cron: "17 10 * * *"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Which GitHub environment's secrets to use (scheduled runs always use production)"
+        type: choice
+        options: [production, staging]
+        default: production
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment || 'production' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - run: uv sync --frozen --no-dev
+      - name: Create encrypted backup
+        env:
+          DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          ALAKA_BACKUP_RECIPIENT: ${{ secrets.ALAKA_BACKUP_RECIPIENT }}
+        run: uv run alaka backup create --database env:DATABASE_URL --out "alaka-$(date -u +%F).age"
+      - name: Upload to R2
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: aws s3 cp alaka-*.age "s3://${R2_BUCKET}/" --endpoint-url "${R2_ENDPOINT}"
+      - name: Prune old backups
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          AWS_DEFAULT_REGION: auto
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+        run: |
+          aws s3 ls "s3://${R2_BUCKET}/" --endpoint-url "${R2_ENDPOINT}" | awk '{print $4}' | uv run alaka backup prune-list > doomed.txt
+          while read -r f; do aws s3 rm "s3://${R2_BUCKET}/${f}" --endpoint-url "${R2_ENDPOINT}"; done < doomed.txt
+      - name: Ping the dead-man switch
+        if: success()
+        env:
+          BACKUP_PING_URL: ${{ secrets.BACKUP_PING_URL }}
+        run: curl -fsS -m 10 --retry 3 "${BACKUP_PING_URL}"

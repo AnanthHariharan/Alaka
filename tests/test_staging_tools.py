@@ -1,0 +1,105 @@
+import httpx
+import pytest
+from cryptography.fernet import Fernet
+from typer.testing import CliRunner
+
+from alaka.cli import app
+from alaka.staging import probe
+
+
+# ---- secret generator
+
+def test_generate_prints_valid_fresh_secrets_and_stores_nothing():
+    import keyring
+    r1 = CliRunner().invoke(app, ["secrets", "generate"])
+    r2 = CliRunner().invoke(app, ["secrets", "generate"])
+    assert r1.exit_code == 0
+    lines = {l.split("=", 1)[0]: l.split("=", 1)[1] for l in r1.output.splitlines() if "=" in l}
+    Fernet(lines["FERNET_MASTER_KEY"].encode())                               # a valid Fernet key
+    assert len(lines["CRON_SECRET"]) >= 40
+    lines2 = {l.split("=", 1)[0]: l.split("=", 1)[1] for l in r2.output.splitlines() if "=" in l}
+    assert lines["FERNET_MASTER_KEY"] != lines2["FERNET_MASTER_KEY"] and lines["CRON_SECRET"] != lines2["CRON_SECRET"]
+    assert keyring.get_password("alaka", "FERNET_MASTER_KEY") is None          # printed only; never written to the local keychain
+
+
+# ---- the gate probe: what a stranger on the internet can reach
+
+APP_HTML = '<!doctype html><div id="root"></div>'
+
+
+def transport(handler):
+    return httpx.Client(transport=httpx.MockTransport(handler), follow_redirects=False)
+
+
+def protected(request: httpx.Request) -> httpx.Response:
+    """A correctly gated deployment: HTTP redirects to HTTPS, everything else is stopped at the platform login."""
+    if request.url.scheme == "http":
+        return httpx.Response(308, headers={"location": str(request.url).replace("http://", "https://")})
+    return httpx.Response(401, text="Authentication Required", headers={"set-cookie": "_vercel_sso_nonce=abc"})
+
+
+def test_a_correctly_protected_deployment_passes_every_check():
+    rep = probe("https://alaka-staging.hariharan.uk", transport(protected))
+    assert rep.ok and all(c.ok for c in rep.checks) and len(rep.checks) >= 9
+
+
+def test_login_redirects_count_as_protected():
+    def redirect(req):
+        return httpx.Response(307, headers={"location": "https://vercel.com/login?next=..."}) if req.url.scheme == "https" else protected(req)
+    assert probe("https://x.example", transport(redirect)).ok
+
+
+def test_an_open_app_fails_loudly_and_names_what_leaked():
+    def open_app(req):
+        if req.url.path == "/api/health":
+            return httpx.Response(200, json={"ok": True})
+        if req.url.path == "/api/insights/overview":
+            return httpx.Response(200, json={"net_worth": {"total": 5569329}})
+        if req.url.scheme == "http":
+            return httpx.Response(308, headers={"location": "https://x.example/"})
+        return httpx.Response(200, text=APP_HTML)
+    rep = probe("https://x.example", transport(open_app))
+    assert not rep.ok
+    failed = {c.name for c in rep.checks if not c.ok}
+    assert {"app shell", "API health", "financial data"} <= failed
+    assert "5569329" not in str(rep)                                           # the report never repeats leaked data
+
+
+def test_cron_endpoint_must_not_run_for_a_stranger():
+    def cron_open(req):
+        if req.url.path == "/api/cron/refresh":
+            return httpx.Response(200, json={"status": "ok"})
+        return protected(req)
+    rep = probe("https://x.example", transport(cron_open))
+    assert not rep.ok and any(c.name.startswith("cron") and not c.ok for c in rep.checks)
+
+
+@pytest.mark.parametrize("code", [500, 502])
+def test_a_crashing_endpoint_is_not_treated_as_protected(code):
+    """500 means the request reached the app (and probably touched secrets or the DB): not acceptable behind a gate."""
+    def crash(req):
+        return httpx.Response(code) if req.url.path.startswith("/api/") else protected(req)
+    assert not probe("https://x.example", transport(crash)).ok
+
+
+def test_http_must_not_serve_content_over_plain_text():
+    def plain(req):
+        return httpx.Response(401) if req.url.scheme == "https" else httpx.Response(200, text="hello")
+    rep = probe("https://x.example", transport(plain))
+    assert not rep.ok and any(c.name == "HTTP is redirected to HTTPS" and not c.ok for c in rep.checks)
+
+
+def test_network_errors_are_reported_not_raised():
+    def boom(req):
+        raise httpx.ConnectError("nope")
+    rep = probe("https://x.example", transport(boom))
+    assert not rep.ok and all("could not connect" in c.detail for c in rep.checks if not c.ok)
+
+
+def test_probe_cli_exit_codes(monkeypatch):
+    import alaka.staging as st
+    monkeypatch.setattr(st, "default_client", lambda: transport(protected))
+    assert CliRunner().invoke(app, ["staging", "probe", "https://x.example"]).exit_code == 0
+    monkeypatch.setattr(st, "default_client", lambda: transport(lambda r: httpx.Response(200, text=APP_HTML)))
+    bad = CliRunner().invoke(app, ["staging", "probe", "https://x.example"])
+    assert bad.exit_code == 1 and "NOT PROTECTED" in bad.output

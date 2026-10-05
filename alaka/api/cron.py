@@ -27,14 +27,19 @@ def _ping(ok: bool) -> None:
         pass
 
 
-@router.get("/api/cron/refresh")
-def cron_refresh(authorization: str | None = Header(default=None), engine=Depends(get_engine), plaid=Depends(get_plaid)):
+def require_cron_auth(authorization: str | None = Header(default=None)) -> None:
+    """Runs FIRST: FastAPI resolves dependencies in declaration order and stops at the first error, so an
+    unauthenticated caller never causes a secret lookup, a Plaid client or a database connection to be built."""
     expected = secrets.get(secrets.CRON_SECRET)
     if not expected:
         raise HTTPException(503, "cron is not configured")
     scheme, _, token = (authorization or "").partition(" ")
     if scheme != "Bearer" or not hmac.compare_digest(token.encode(), expected.encode()):  # constant-time compare
         raise HTTPException(401, "unauthorized")
+
+
+@router.get("/api/cron/refresh")
+def cron_refresh(_: None = Depends(require_cron_auth), engine=Depends(get_engine), plaid=Depends(get_plaid)):
     try:
         rep = runner.run_sync(engine, plaid, "cron", wait_seconds=0, process=True)
     except runner.SyncAlreadyRunning:

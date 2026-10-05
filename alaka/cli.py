@@ -56,6 +56,19 @@ def secrets_set(name: str = typer.Argument(..., help=f"One of: {', '.join(secret
     typer.echo(f"{name} stored in Keychain.")
 
 
+@secrets_app.command("generate")
+def secrets_generate():
+    """Print fresh production secrets (a Fernet key and a cron secret). Nothing is stored. Paste them into the hosting
+    dashboard yourself, then clear your terminal. Never commit or share them."""
+    import secrets as pysecrets
+
+    from cryptography.fernet import Fernet
+
+    typer.echo("# Paste each into Vercel (Environment Variables, mark Sensitive, Production only). Not stored anywhere else.")
+    typer.echo(f"FERNET_MASTER_KEY={Fernet.generate_key().decode()}")
+    typer.echo(f"CRON_SECRET={pysecrets.token_urlsafe(32)}")
+
+
 @secrets_app.command("status")
 def secrets_status():
     secrets.ensure_fernet_key()
@@ -619,6 +632,19 @@ def backup_create(out: str = typer.Option(..., help="Output file, e.g. alaka-202
     typer.echo(f"{out}: {summary['rows']} rows in {len(summary['tables'])} tables, {len(blob):,} bytes, schema {summary['alembic_revision']}")
 
 
+@backup_app.command("prune-list")
+def backup_prune_list(today: str = typer.Option(None, help="YYYY-MM-DD (default: today)")):
+    """Read backup file names on stdin and print the ones to delete (30 days of dailies + the first of each of 12 months)."""
+    import sys
+    from datetime import date
+
+    from alaka.core.retention import select_deletions
+
+    names = [l.strip() for l in sys.stdin if l.strip()]
+    for n in select_deletions(names, date.fromisoformat(today) if today else date.today()):
+        typer.echo(n)
+
+
 @backup_app.command("restore-test")
 def backup_restore_test(file: str, identity: str = typer.Option(..., help="Path to your PRIVATE key file")):
     """Prove a backup works: decrypt, rebuild a scratch database, verify every table against the manifest. Touches nothing real."""
@@ -664,6 +690,26 @@ def db_parity(a: str = typer.Argument(..., help="First database URL, or env:NAME
     rep = compare(make_engine(_resolve_url(a)), make_engine(_resolve_url(b)))
     typer.echo(json.dumps(rep, indent=2))
     if rep["differing"]:
+        raise typer.Exit(1)
+
+
+staging_app = typer.Typer(help="Check a deployed environment from the outside")
+app.add_typer(staging_app, name="staging")
+
+
+@staging_app.command("probe")
+def staging_probe(url: str = typer.Argument(..., help="e.g. https://alaka-staging.hariharan.uk"),
+                  also: list[str] = typer.Option(None, "--also", help="Another URL for the same deployment, e.g. its *.vercel.app address (repeatable)")):
+    """Request the site as a stranger. Every request must be stopped at the login gate; anything that reaches the app is a failure."""
+    from alaka import staging
+
+    failed = False
+    for u in [url, *(also or [])]:
+        rep = staging.probe(u, staging.default_client())
+        typer.echo(f"\n{u}\n{rep}")
+        failed |= not rep.ok
+    typer.echo("\nNOT PROTECTED: fix this before putting any data here." if failed else "\nAll requests were stopped at the gate.")
+    if failed:
         raise typer.Exit(1)
 
 
