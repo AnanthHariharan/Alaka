@@ -1,10 +1,13 @@
 """ORM models. Money columns are integer cents (see core/money.py for sign convention)."""
 from datetime import date, datetime
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, func
+from sqlalchemy import JSON, BigInteger, Boolean, Date, DateTime, ForeignKey, Integer, LargeBinary, String, Text, UniqueConstraint, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from alaka.core.db import Base
+
+JsonType = JSON().with_variant(JSONB(), "postgresql")  # native JSONB on Postgres, JSON text on SQLite
 
 ACCOUNT_CLASSES = ("cash", "credit", "investment", "retirement", "hsa")
 ITEM_STATUSES = ("healthy", "needs_relogin", "error")
@@ -45,15 +48,15 @@ class BalanceSnapshot(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
     date: Mapped[date] = mapped_column(Date)
-    current_cents: Mapped[int | None] = mapped_column(Integer)  # signed: credit debt negative
-    available_cents: Mapped[int | None] = mapped_column(Integer)
+    current_cents: Mapped[int | None] = mapped_column(BigInteger)  # signed: credit debt negative
+    available_cents: Mapped[int | None] = mapped_column(BigInteger)
     source: Mapped[str] = mapped_column(String)  # plaid | manual
 
 
 class TransactionRaw(Base):
     __tablename__ = "transactions_raw"
     plaid_transaction_id: Mapped[str] = mapped_column(String, primary_key=True)
-    payload: Mapped[dict] = mapped_column(JSON)
+    payload: Mapped[dict] = mapped_column(JsonType)
     fetched_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
@@ -64,7 +67,7 @@ class Transaction(Base):
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), index=True)
     posted_date: Mapped[date] = mapped_column(Date, index=True)
     authorized_date: Mapped[date | None] = mapped_column(Date)
-    amount_cents: Mapped[int] = mapped_column(Integer)  # signed, negative = money out
+    amount_cents: Mapped[int] = mapped_column(BigInteger)  # signed, negative = money out
     merchant_name: Mapped[str | None] = mapped_column(String)
     description: Mapped[str] = mapped_column(String)
     plaid_category_primary: Mapped[str | None] = mapped_column(String)
@@ -83,8 +86,8 @@ class Holding(Base):
     security_name: Mapped[str | None] = mapped_column(String)
     ticker: Mapped[str | None] = mapped_column(String)
     quantity: Mapped[str] = mapped_column(String)  # decimal as string, not money
-    value_cents: Mapped[int | None] = mapped_column(Integer)
-    cost_basis_cents: Mapped[int | None] = mapped_column(Integer)
+    value_cents: Mapped[int | None] = mapped_column(BigInteger)
+    cost_basis_cents: Mapped[int | None] = mapped_column(BigInteger)
 
 
 class InvestmentTransaction(Base):
@@ -96,8 +99,8 @@ class InvestmentTransaction(Base):
     name: Mapped[str | None] = mapped_column(String)
     type: Mapped[str | None] = mapped_column(String)
     subtype: Mapped[str | None] = mapped_column(String)
-    amount_cents: Mapped[int] = mapped_column(Integer)
-    payload: Mapped[dict] = mapped_column(JSON)
+    amount_cents: Mapped[int] = mapped_column(BigInteger)
+    payload: Mapped[dict] = mapped_column(JsonType)
 
 
 class Classification(Base):
@@ -109,7 +112,7 @@ class Classification(Base):
     flow_type_conf: Mapped[float | None]
     category: Mapped[str | None] = mapped_column(String)
     category_conf: Mapped[float | None]
-    tags: Mapped[dict] = mapped_column(JSON, default=dict)  # {tag: {"value": bool|float, "conf": float}}
+    tags: Mapped[dict] = mapped_column(JsonType, default=dict)  # {tag: {"value": bool|float, "conf": float}}
     source: Mapped[str] = mapped_column(String)  # rule | jev | user | match (written by flows/matching)
     jev_model: Mapped[str | None] = mapped_column(String)
     review_status: Mapped[str] = mapped_column(String)  # one of REVIEW_STATUSES
@@ -124,7 +127,7 @@ class Rule(Base):
     merchant_pattern: Mapped[str] = mapped_column(String)
     flow_type: Mapped[str | None] = mapped_column(String)
     category: Mapped[str | None] = mapped_column(String)
-    tags: Mapped[dict | None] = mapped_column(JSON)
+    tags: Mapped[dict | None] = mapped_column(JsonType)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
@@ -146,13 +149,13 @@ class Link(Base):
 class Budget(Base):
     __tablename__ = "budgets"
     category: Mapped[str] = mapped_column(String, primary_key=True)
-    monthly_cents: Mapped[int] = mapped_column(Integer)
+    monthly_cents: Mapped[int] = mapped_column(BigInteger)
 
 
 class JevCache(Base):
     __tablename__ = "jev_cache"
     key_hash: Mapped[str] = mapped_column(String, primary_key=True)  # sha256(data + question + model)
-    answer: Mapped[dict] = mapped_column(JSON)
+    answer: Mapped[dict] = mapped_column(JsonType)
     model: Mapped[str | None] = mapped_column(String)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
@@ -162,13 +165,13 @@ class CreditLiability(Base):
     __tablename__ = "credit_liabilities"
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
     next_payment_due_date: Mapped[date | None] = mapped_column(Date)
-    minimum_payment_cents: Mapped[int | None] = mapped_column(Integer)
-    last_statement_balance_cents: Mapped[int | None] = mapped_column(Integer)  # amount owed, positive
+    minimum_payment_cents: Mapped[int | None] = mapped_column(BigInteger)
+    last_statement_balance_cents: Mapped[int | None] = mapped_column(BigInteger)  # amount owed, positive
     last_statement_issue_date: Mapped[date | None] = mapped_column(Date)
-    last_payment_cents: Mapped[int | None] = mapped_column(Integer)
+    last_payment_cents: Mapped[int | None] = mapped_column(BigInteger)
     last_payment_date: Mapped[date | None] = mapped_column(Date)
     is_overdue: Mapped[bool | None] = mapped_column(Boolean)
-    aprs: Mapped[list | None] = mapped_column(JSON)
+    aprs: Mapped[list | None] = mapped_column(JsonType)
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
@@ -179,4 +182,13 @@ class SyncRun(Base):
     started_at: Mapped[datetime] = mapped_column(DateTime)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime)
     status: Mapped[str] = mapped_column(String)  # running | ok | partial | failed
-    report: Mapped[dict | None] = mapped_column(JSON)
+    report: Mapped[dict | None] = mapped_column(JsonType)
+
+
+class SyncLock(Base):
+    """Single-row lease so only one refresh runs at a time, across processes and serverless instances.
+    A crashed run releases itself when `locked_until` passes."""
+    __tablename__ = "sync_lock"
+    id: Mapped[int] = mapped_column(primary_key=True)  # always 1
+    owner: Mapped[str | None] = mapped_column(String)
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime)  # naive UTC

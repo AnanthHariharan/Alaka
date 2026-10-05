@@ -3,6 +3,7 @@ from datetime import date, timedelta
 from types import SimpleNamespace
 
 import pytest
+from tests.conftest import fresh_engine
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -45,7 +46,7 @@ class FakeJev:
 
 @pytest.fixture
 def db():
-    e = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    e = fresh_engine()
     Base.metadata.create_all(e)
     s = sessionmaker(e, expire_on_commit=False)()
     s.add_all([Account(id=1, name="Checking", account_class="cash", subtype="checking", mask="8112"),

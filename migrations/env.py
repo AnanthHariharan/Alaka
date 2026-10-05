@@ -62,6 +62,13 @@ def run_migrations_online() -> None:
     and associate a connection with the context.
 
     """
+    injected = config.attributes.get("connection")  # tests pass a ready connection (to a scratch database)
+    if injected is not None:
+        context.configure(connection=injected, target_metadata=target_metadata, render_as_batch=True)
+        with context.begin_transaction():
+            context.run_migrations()
+        return
+
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",

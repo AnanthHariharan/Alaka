@@ -1,15 +1,20 @@
-"""Runs a sync with a cross-process lock (launchd, CLI and 'Sync now' must not overlap) and logs a SyncRun."""
-import fcntl
-from datetime import datetime
-from pathlib import Path
+"""Runs a sync under a database lease (so the daily job, the CLI and 'Sync now' never overlap, on any host)
+and logs a SyncRun."""
+import uuid
+from datetime import datetime, timedelta, timezone
 
+from sqlalchemy import update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
-from alaka.core.config import ROOT
-from alaka.core.models import SyncRun
+from alaka.core.models import SyncLock, SyncRun
 from alaka.plaid_io import sync
 
-LOCK_PATH = ROOT / "data" / "sync.lock"
+LEASE = timedelta(minutes=15)  # longer than any normal run; a crashed run frees itself after this
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)  # naive UTC, as stored
 
 
 class SyncAlreadyRunning(Exception):
@@ -37,21 +42,40 @@ def _process(db, jev=None) -> dict:
     return out
 
 
-def run_sync(engine, client, trigger: str, wait_seconds: int = 0, lock_path: Path = LOCK_PATH, run_id: int | None = None,
+def acquire_lease(engine, owner: str, now: datetime | None = None) -> bool:
+    """Atomically claim the lease. One UPDATE decides the winner, so concurrent callers can't both succeed."""
+    now = now or _now()
+    Session = sessionmaker(engine, expire_on_commit=False)
+    with Session() as db:
+        if db.get(SyncLock, 1) is None:
+            try:
+                db.add(SyncLock(id=1)); db.commit()
+            except IntegrityError:  # another process created it first
+                db.rollback()
+        won = db.execute(update(SyncLock).where(
+            SyncLock.id == 1, (SyncLock.locked_until.is_(None)) | (SyncLock.locked_until < now),
+        ).values(owner=owner, locked_until=now + LEASE)).rowcount
+        db.commit()
+        return won == 1
+
+
+def release_lease(engine, owner: str) -> None:
+    with sessionmaker(engine)() as db:
+        db.execute(update(SyncLock).where(SyncLock.id == 1, SyncLock.owner == owner).values(owner=None, locked_until=None))
+        db.commit()
+
+
+def run_sync(engine, client, trigger: str, wait_seconds: int = 0, run_id: int | None = None,
              process: bool = False, jev=None) -> dict:
     """process=True also classifies new transactions and re-runs matching (the daily job: 'refresh')."""
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    fh = open(lock_path, "w")
-    try:
-        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        fh.close()
-        raise SyncAlreadyRunning("another sync is in progress") from None
+    owner = uuid.uuid4().hex
+    if not acquire_lease(engine, owner):
+        raise SyncAlreadyRunning("another sync is in progress")
     try:
         db = sessionmaker(engine, expire_on_commit=False)()
         run = db.get(SyncRun, run_id) if run_id else None
         if not run:
-            run = SyncRun(trigger=trigger, started_at=datetime.now(), status="running")
+            run = SyncRun(trigger=trigger, started_at=_now(), status="running")
             db.add(run); db.commit()
         try:
             report = sync.sync_all(client, db, wait_seconds=wait_seconds)
@@ -63,10 +87,9 @@ def run_sync(engine, client, trigger: str, wait_seconds: int = 0, lock_path: Pat
         except Exception as e:  # never persist str(e): could echo request details
             run.status, run.report = "failed", {"error": type(e).__name__}
             report = run.report
-        run.finished_at = datetime.now()
+        run.finished_at = _now()
         db.commit()
         db.close()
         return report | {"run_id": run.id}
     finally:
-        fcntl.flock(fh, fcntl.LOCK_UN)
-        fh.close()
+        release_lease(engine, owner)

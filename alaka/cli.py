@@ -525,5 +525,69 @@ def budget_status_cmd(month: str = typer.Argument(None, help="YYYY-MM (default: 
     typer.echo(f"total budget {f(s['total_budget'])}, spent in budgeted categories {f(s['spent_in_budgeted'])}, all spending {f(s['spent_total'])}")
 
 
+db_app = typer.Typer(help="Database tools (migrations, copying between databases)")
+app.add_typer(db_app, name="db")
+
+
+def _resolve_url(v: str) -> str:
+    """'env:NAME' reads the URL from an environment variable (keeps passwords out of shell history)."""
+    import os
+
+    if v.startswith("env:"):
+        got = os.environ.get(v[4:])
+        if not got:
+            raise typer.BadParameter(f"environment variable {v[4:]} is not set")
+        return got
+    return v
+
+
+@db_app.command("upgrade")
+def db_upgrade(url: str = typer.Argument(..., help="Database URL, or env:NAME")):
+    """Create/upgrade the schema in a database to the latest migration."""
+    from alembic import command
+    from alembic.config import Config
+
+    from alaka.core.config import ROOT
+    from alaka.core.db import make_engine
+
+    cfg = Config(str(ROOT / "alembic.ini"))
+    cfg.set_main_option("script_location", str(ROOT / "migrations"))
+    with make_engine(_resolve_url(url)).begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, "head")
+    typer.echo("schema is at head")
+
+
+@db_app.command("copy")
+def db_copy(target: str = typer.Argument(..., help="Target database URL (empty, at the latest schema), or env:NAME"),
+            source: str = typer.Option(None, help="Source URL (default: the configured database)"),
+            allow_orphans: bool = typer.Option(False, help="Copy even if the source has rows that point at missing parents")):
+    """Copy everything from one database to another and verify the copy is identical."""
+    import json
+
+    from alaka.core.copydb import CopyError, copy_database
+    from alaka.core.db import make_engine
+
+    try:
+        rep = copy_database(make_engine(_resolve_url(source) if source else None), make_engine(_resolve_url(target)), allow_orphans)
+    except CopyError as e:
+        typer.echo(f"STOPPED: {e}"); raise typer.Exit(1)
+    typer.echo(json.dumps(rep, indent=2))
+
+
+@db_app.command("parity")
+def db_parity(a: str = typer.Argument(..., help="First database URL, or env:NAME"), b: str = typer.Argument(..., help="Second database URL, or env:NAME")):
+    """Run every dashboard computation on both databases and report whether the answers are identical."""
+    import json
+
+    from alaka.core.db import make_engine
+    from alaka.core.parity import compare
+
+    rep = compare(make_engine(_resolve_url(a)), make_engine(_resolve_url(b)))
+    typer.echo(json.dumps(rep, indent=2))
+    if rep["differing"]:
+        raise typer.Exit(1)
+
+
 if __name__ == "__main__":
     app()

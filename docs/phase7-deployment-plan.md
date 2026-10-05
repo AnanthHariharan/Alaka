@@ -1,0 +1,115 @@
+# Phase 7: deploying Alaka to https://alaka.hariharan.uk (Vercel + Postgres)
+
+Status: **PLAN, approved in outline (hosting = Vercel, defaults for everything else).** Nothing is deployed. Building happens locally first; every step that touches an external account or real data stops for explicit approval (section 10).
+
+## Decision log
+
+| | Decision | Notes |
+|---|---|---|
+| A | **Vercel**, personal account, one new project (separate from the existing hariharan.uk site) | Familiar; hosting, login and secrets in one dashboard |
+| B | **Hosted Postgres** (candidate: Neon via the Vercel Marketplace) | Required: serverless functions have no persistent disk. Verify free-tier limits and restore features before committing |
+| C | **React + Vite + TypeScript**, built to static files, same Vercel project | One address, no cross-origin rules |
+| D | **No Plaid webhooks** | A public webhook URL would need a hole in the login gate; the daily refresh is enough |
+| E | **Login = Vercel Authentication, "All Deployments"** (production domain included), personal account only | Cloudflare Access is not used. 2FA/passkey on the Vercel account is mandatory: it is now the only gate |
+
+## Progress
+
+- **7a DONE (local only, nothing deployed).** The app and all tests run on a real Postgres 16. Findings and changes:
+  - Postgres enforces foreign keys, SQLite does not: one test deleted rows in the wrong order. Your real data has **no orphaned rows**, and the copy tool now checks for them.
+  - Money columns are `BigInteger` (a 32-bit INTEGER overflows near $21M); JSON columns are JSONB on Postgres. A hand-written Alembic migration does this, and a test fails if the migrations ever drift from the models.
+  - The sync lock is now a database **lease** (atomic claim, expires if a run crashes) instead of a lock file, so it works across serverless instances. Verified with 12 concurrent claimers: exactly one wins.
+  - Engine settings for hosted Postgres: `postgres://` URLs normalized, no client-side pool, server-side prepared statements off (they break behind a transaction-mode pooler).
+  - `alaka db upgrade`, `alaka db copy` (orphan check, refuses a non-empty target, preserves ids, fixes id counters, verifies per-table row counts and content hashes) and `alaka db parity` (13 dashboard computations compared across two databases).
+  - **Real-data rehearsal:** your 863 transactions and 14 other tables were copied into a scratch local Postgres: 15 of 15 tables identical, 13 of 13 computations identical (net worth, spending by month, cash flow, subscriptions, review queue, accuracy). The scratch copy was then deleted.
+  - Tests: 126 pass on Postgres, 120 on SQLite. Run Postgres tests with `scripts/localpg.sh start`.
+
+## 1. What is at stake
+
+The server side holds: Plaid access tokens for 4 institutions (read-only: transactions, investments, liabilities; they cannot move money), the Plaid secret, the Jev key, and your full transaction history. Priorities: (1) nobody but you can reach it, (2) the key that unlocks the tokens is stored away from the database holding them, (3) you can rebuild everything from a backup you control.
+
+## 2. Architecture
+
+```
+ you ──https──> Vercel edge ──> Vercel Authentication gate (only your Vercel account)
+                                    │
+                    ┌───────────────┴────────────────┐
+                    ▼                                ▼
+          static React app (CDN)          FastAPI as a Vercel Function (/api/*)
+                                                     │  pooled TLS connection
+                                                     ▼
+                                           Hosted Postgres (data + ENCRYPTED Plaid tokens)
+
+ Vercel Cron (daily) ──> /api/cron/refresh  (sync + classify + match) ──> ping Healthchecks.io on success
+ Secrets (Plaid, Jev, Fernet key, DB URL, CRON_SECRET) live ONLY in Vercel env vars (Sensitive, Production scope)
+ Nightly: GitHub Action pg_dump -> age-encrypt (your public key) -> Cloudflare R2
+```
+
+Two vendors each hold half: the database host has ciphertext tokens; Vercel has the key.
+
+## 3. Login
+
+- **Vercel Authentication on All Deployments** (this also protects the production domain and the generated `*.vercel.app` URLs). The Vercel project belongs to your personal account, which is the only member.
+- Turn on a passkey or 2FA for the Vercel account (and for the GitHub account that deploys it).
+- We do not build a password system or passkeys in the app. The cost of this design: Alaka cannot independently verify who is calling it (the gate is entirely Vercel's), so we keep the API itself stateless and minimal, never expose it outside the project, and keep Preview deployments from receiving Production secrets.
+- CSRF: state-changing requests (POST/PUT) require a same-origin `Origin`, since the gate cookie is sent automatically by the browser.
+- Open item to verify at staging: that Vercel Cron's request reaches a protected deployment, and what extra bypass (if any) it needs. If a bypass is needed it is scoped to the single cron path and still requires `Authorization: Bearer $CRON_SECRET`.
+
+## 4. Database: SQLite -> Postgres
+
+- **Why:** a serverless function has no disk that persists between runs and many can run at once, so the data must live in an always-on service.
+- **Code changes:** money columns to `BigInteger` (32-bit INTEGER tops out near $21M); JSON -> JSONB; pooled connection string with SQLAlchemy `NullPool` (each invocation opens connections and Postgres allows few); the file lock in `plaid_io/runner.py` -> a Postgres advisory lock; Alembic migrations run and tested on Postgres.
+- **Test what we ship:** run all tests against a local Postgres (and keep SQLite working for quick runs), then copy the real data with a verified tool (row counts and money totals compared).
+- **Backups:** the provider's own restore feature (check its retention) plus our own nightly encrypted dump: GitHub Action -> `pg_dump` -> `age` encrypted with **your public key** -> private Cloudflare R2 bucket (free tier covers it). Your private key stays in your password manager plus an offline copy. **A restore test (decrypt, restore to a scratch DB, integrity and row-count check) is required before go-live**, then monthly.
+
+## 5. Serverless changes to the app
+
+- **Daily job:** `vercel.json` cron -> `GET /api/cron/refresh` (Hobby: once a day, within the hour after the scheduled time). Verifies `Authorization: Bearer $CRON_SECRET`, runs sync + classify + match under the advisory lock, then pings a Healthchecks.io dead-man URL **only on success** (it emails you if no ping for about 26 hours: that is the "sync stopped" alert). Max run time is 5 minutes on Hobby, which covers a normal incremental day; the job is resumable (cursors, and classification only touches unclassified rows).
+- **"Sync now":** runs the refresh inside the request (no background thread, which serverless may freeze) up to the function time limit, with the UI waiting on it.
+- **Secrets:** a backend that reads environment variables first (production) and falls back to the Keychain (local). Same names as today.
+- **Removed in production:** the dev sandbox endpoint, `/docs`, and the Streamlit UI (never deployed).
+- **Local development keeps working** (SQLite or local Postgres, Keychain, `alaka ui`).
+
+## 6. Frontend
+
+React + Vite + TypeScript, built to static files and served from Vercel's CDN in the same project as the FastAPI function (Vercel's FastAPI support serves a built frontend directory). Nine pages mapping 1:1 to the existing API endpoints (Overview, Spending, Cash flow, Net worth, Budgets, Subscriptions, Accounts, Review, Accuracy), responsive for phone. Charts via a small library (Recharts or similar), no heavy UI framework.
+
+## 7. Plaid in production
+
+- You register `https://alaka.hariharan.uk/oauth-return` as a redirect URI in the Plaid Dashboard. Chase, Amex and Schwab are OAuth institutions, so the production Link page must resume Link after the bank redirects back (same `link_token`, received redirect URI).
+- **Your 4 connections keep working: no re-linking.** Access tokens belong to your Plaid client id, not to a machine or domain. Only the encryption wrapper changes (section 8). Trial-plan count stays at 4 of 10.
+- Reconnect (update mode) works through the same page. No webhooks.
+
+## 8. Secrets and migration
+
+- **You enter every production secret yourself** in the Vercel dashboard (Sensitive, Production only). I never see them.
+- **New production Fernet key.** `alaka export` (local): copies the DB, decrypts each access token with the local key and re-encrypts it with the production key inside the copy (never printed), and age-encrypts the bundle. A one-off import loads it into Postgres. Before switching on: `item_get` for each connection and a dry-run sync.
+- **Cutover order:** final local refresh; export; import to production Postgres; verify; `alaka schedule uninstall` locally so two machines never sync the same cursors; first production refresh. **Rollback:** reinstall the local schedule; the local DB and Keychain remain valid. Keep the local DB as an offline backup.
+- After cutover, optionally rotate the Plaid secret (one click in the Dashboard) once the Keychain copy is no longer needed.
+
+## 9. Hardening
+
+- **DNS:** `alaka` CNAME at Cloudflare to Vercel, **DNS only (grey cloud)** so Vercel issues the certificate. Zone-wide Cloudflare "HSTS/Always HTTPS" is not used (it would affect your other hariharan.uk sites); the app sets its own HSTS header, `max-age` one year, **no `includeSubDomains`/preload**.
+- **Rate limiting:** a modest in-app limit, plus Vercel's firewall rules if available on the plan (verify).
+- **Logging:** no request/response bodies, no secrets, error details reduced to codes (already true of sync/classify); check Vercel's runtime logs after staging.
+- **Dependencies/CI:** private GitHub repo (Vercel deploys from it), Dependabot for Python and npm, tests in CI, and `gitleaks` over the full history **before the first push**.
+- **Secrets hygiene:** Production-scope only; Preview deployments get none; protect the GitHub and Vercel accounts with passkeys.
+
+## 10. Sequence (each external step stops for your explicit OK)
+
+1. **7a, local only:** run the app and all tests on a local Postgres; type fixes (BigInteger/JSONB); advisory lock; pooling; SQLite-to-Postgres copy tool with verification. *No accounts, nothing deployed.*
+2. **7b, local only:** serverless refactor (cron endpoint, inline Sync now, env-first secrets, CSRF check, security headers), plus export/restore-test tooling and tests.
+3. **7c, local only:** the React frontend against the local API.
+4. **7d, staging on a throwaway hostname (e.g. `alaka-staging.hariharan.uk`) with Plaid Sandbox and fake data only.** You create: a private GitHub repo, a Vercel project, a Postgres database, an R2 bucket and a Healthchecks.io check; I give you exact steps and you enter every secret. We verify Authentication, Cron-through-the-gate, the OAuth return path, a backup, and a restore.
+5. **7e, production cutover** per section 8, with your explicit go at the moment of export.
+
+## 11. Cost (approximate)
+
+Vercel Hobby $0 (personal, non-commercial use), hosted Postgres free tier or a few dollars/month (verify), R2 $0, Healthchecks.io $0, GitHub private repo $0. Likely $0 to about $5 per month.
+
+## 12. Risks that remain
+
+- **The Vercel account is the single gate.** A takeover exposes the app: passkeys on Vercel, GitHub and Google (the account email) are essential.
+- **No independent identity check inside the app** (see section 3).
+- **Hobby-plan limits:** daily cron with imprecise timing and a 5-minute function limit. Fine today; Pro is the escape hatch if needed.
+- **Plaid access tokens are read-only**, so even a full compromise cannot move money; they can be invalidated with Plaid's API.
+- **Third-party hosted database:** it holds your transaction history in plaintext columns (only the tokens are encrypted by us). Mitigations: TLS, provider access controls, no public admin tooling, encrypted backups.

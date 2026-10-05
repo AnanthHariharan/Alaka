@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 
 import pytest
+from tests.conftest import fresh_engine
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -21,7 +22,7 @@ _n = 0
 
 @pytest.fixture
 def db():
-    e = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    e = fresh_engine()
     Base.metadata.create_all(e)
     s = sessionmaker(e, expire_on_commit=False)()
     s.add_all([Account(id=1, name="Checking", account_class="cash", mask="1"), Account(id=2, name="Card", account_class="credit", mask="2"),
@@ -218,7 +219,7 @@ def test_idempotent_revert_and_user_final(db):
     n = db.query(Classification).count()
     rep = match(db)
     assert rep["classification_rows_written"] == 0 and db.query(Classification).count() == n
-    db.delete(db.query(Link).first()); db.delete(out); db.query(Classification).filter_by(transaction_id=out.id).delete(); db.commit()
+    db.query(Link).delete(); db.query(Classification).filter_by(transaction_id=out.id).delete(); db.delete(out); db.commit()  # children first: Postgres enforces FKs
     rep = match(db)  # counterpart vanished: inn reverts to its pre-match answer, then goes to review as unmatched
     assert cur(db, inn).flow_type == "credit_card_payment" or cur(db, inn).flow_type == "income"
     # user-confirmed answers are never overridden

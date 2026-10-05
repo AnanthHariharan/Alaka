@@ -1,6 +1,7 @@
 from datetime import date
 
 import pytest
+from tests.conftest import fresh_engine
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
@@ -12,8 +13,7 @@ from alaka.core.models import BalanceSnapshot
 
 @pytest.fixture
 def db():
-    e = create_engine("sqlite://")
-    Base.metadata.create_all(e)
+    e = fresh_engine()
     return sessionmaker(e)()
 
 

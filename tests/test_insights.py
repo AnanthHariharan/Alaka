@@ -1,6 +1,7 @@
 from datetime import date, datetime, timedelta
 
 import pytest
+from tests.conftest import fresh_engine
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -21,7 +22,7 @@ _n = 0
 
 @pytest.fixture
 def db():
-    e = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    e = fresh_engine()
     Base.metadata.create_all(e)
     s = sessionmaker(e, expire_on_commit=False)()
     s.add(Item(id=1, plaid_item_id="i", institution_name="Chase", access_token_enc=b"x", status="healthy"))

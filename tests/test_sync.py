@@ -1,9 +1,11 @@
 import json
+import os
 from datetime import date
 from unittest.mock import MagicMock
 
 import keyring
 import pytest
+from tests.conftest import fresh_engine
 from plaid import ApiException
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
@@ -41,7 +43,7 @@ def env():
     keyring.set_keyring(MemKeyring())
     secrets.ensure_fernet_key()
     from sqlalchemy.pool import StaticPool
-    eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    eng = fresh_engine()
     Base.metadata.create_all(eng)
     db = sessionmaker(eng, expire_on_commit=False)()
     item = Item(plaid_item_id="i1", institution_id="ins_56", institution_name="Chase", access_token_enc=secrets.encrypt("access-x"))
@@ -180,19 +182,42 @@ def test_investments_paging_and_holdings_replace(env):
     assert len(h) == 1 and h[0].value_cents == 60010 and h[0].quantity == "2.5"
 
 
-def test_runner_lock_and_run_logged(env, tmp_path):
+def test_runner_logs_run_and_releases_lease(env):
     eng, db, item, client = env
     client.transactions_sync.return_value = page()
-    lock = tmp_path / "l.lock"
-    rep = runner.run_sync(eng, client, "cli", lock_path=lock)
+    rep = runner.run_sync(eng, client, "cli")
     assert rep["status"] == "ok"
     run = db.get(SyncRun, rep["run_id"])
     assert run.status == "ok" and run.finished_at
-    import fcntl
-    fh = open(lock, "w"); fcntl.flock(fh, fcntl.LOCK_EX)
+    from alaka.core.models import SyncLock
+    db.expire_all()
+    assert db.get(SyncLock, 1).owner is None and db.get(SyncLock, 1).locked_until is None  # released: a second run can start
+    assert runner.run_sync(eng, client, "cli")["status"] == "ok"
+
+
+def test_lease_blocks_second_run_and_expires(env):
+    from datetime import timedelta
+    eng, db, item, client = env
+    client.transactions_sync.return_value = page()
+    assert runner.acquire_lease(eng, "me")
+    assert not runner.acquire_lease(eng, "someone-else")              # held
     with pytest.raises(runner.SyncAlreadyRunning):
-        runner.run_sync(eng, client, "cli", lock_path=lock)
-    fh.close()
+        runner.run_sync(eng, client, "cli")
+    runner.release_lease(eng, "someone-else")                          # only the owner can release
+    assert not runner.acquire_lease(eng, "someone-else")
+    runner.release_lease(eng, "me")
+    assert runner.acquire_lease(eng, "next")
+    later = runner._now() + runner.LEASE + timedelta(seconds=1)       # a crashed run's lease expires by itself
+    assert runner.acquire_lease(eng, "rescuer", now=later)
+
+
+@pytest.mark.skipif(not __import__("os").environ.get("ALAKA_TEST_DATABASE_URL"), reason="needs real concurrent connections (Postgres)")
+def test_lease_has_exactly_one_winner_under_concurrency(env):
+    from concurrent.futures import ThreadPoolExecutor
+    eng, *_ = env
+    with ThreadPoolExecutor(12) as ex:
+        wins = list(ex.map(lambda i: runner.acquire_lease(eng, f"w{i}"), range(12)))
+    assert sum(wins) == 1
 
 
 def test_refresh_processes_new_transactions_after_sync(env, tmp_path):
@@ -205,7 +230,7 @@ def test_refresh_processes_new_transactions_after_sync(env, tmp_path):
             seen["n"] = len(reqs)
             return [Result("jev-t", {"flow_type": {"kind": "choice", "choice": "income", "confidence": 0.99}}) for _ in reqs]
         stats = type("S", (), {"cache_hits": 0, "api_calls": 0, "failures": 0, "input_tokens": 0, "output_tokens": 0})()
-    rep = runner.run_sync(eng, client, "schedule", lock_path=tmp_path / "l", process=True, jev=FakeJev())
+    rep = runner.run_sync(eng, client, "schedule", process=True, jev=FakeJev())
     assert rep["status"] == "ok" and rep["classify"]["total"] == 1 and "error" not in rep["match"]
     from alaka.core.models import Classification
     assert db.query(Classification).count() == 1
@@ -216,6 +241,6 @@ def test_refresh_survives_classify_failure(env, tmp_path):
     client.transactions_sync.return_value = page(added=[tx("t1", "chk", 42.50)])
     class Boom:
         def ask_many(self, *a, **k): raise RuntimeError("secret detail")
-    rep = runner.run_sync(eng, client, "schedule", lock_path=tmp_path / "l", process=True, jev=Boom())
+    rep = runner.run_sync(eng, client, "schedule", process=True, jev=Boom())
     assert rep["classify"] == {"error": "RuntimeError"} and rep["status"] == "partial"   # synced data kept; no detail leaked
     assert db.query(Transaction).count() == 1

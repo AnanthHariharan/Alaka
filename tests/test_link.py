@@ -2,6 +2,7 @@ from unittest.mock import MagicMock
 
 import keyring
 import pytest
+from tests.conftest import fresh_engine
 from fastapi.testclient import TestClient
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
@@ -21,7 +22,7 @@ def env():
     keyring.set_keyring(MemKeyring())
     secrets.ensure_fernet_key()
     from sqlalchemy import create_engine
-    eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    eng = fresh_engine()
     Base.metadata.create_all(eng)
     plaid = MagicMock()
     plaid.link_token_create.return_value = {"link_token": "link-sandbox-x"}
