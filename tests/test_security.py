@@ -47,7 +47,8 @@ def test_docs_and_dev_endpoints_absent_in_production():
     c = client(**PROD)
     for path in ("/docs", "/redoc", "/openapi.json"):
         assert c.get(path).status_code == 404
-    assert c.post("/api/dev/sandbox-link", headers={"origin": "https://alaka.hariharan.uk"}).status_code == 404
+    dev = c.post("/api/dev/sandbox-link", headers={"origin": "https://alaka.hariharan.uk"})
+    assert dev.status_code in (404, 405) and "sandbox" not in dev.text.lower()   # not served at all (405 = only the app shell answers GET there)
 
 
 def test_docs_available_locally():

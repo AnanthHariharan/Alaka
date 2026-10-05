@@ -3,10 +3,15 @@ same suite against a real Postgres. The target database is wiped and recreated f
 scratch database only."""
 import os
 
+import keyring
+import pytest
+from keyring.backend import KeyringBackend
 from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool, StaticPool
 
 from alaka.core import models  # noqa: F401  (registers tables)
+from alaka.core import secrets
+from alaka.core.config import load_config
 from alaka.core.db import Base
 
 
@@ -22,3 +27,34 @@ def fresh_engine():
         eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(eng)
     return eng
+
+
+class _IsolatedKeyring(KeyringBackend):
+    """An empty in-memory keychain: tests can never read (or write) the developer's real secrets."""
+    priority = 1
+
+    def __init__(self):
+        super().__init__()
+        self.store: dict = {}
+
+    def get_password(self, service, username): return self.store.get((service, username))
+    def set_password(self, service, username, password): self.store[(service, username)] = password
+    def delete_password(self, service, username): self.store.pop((service, username), None)
+
+
+@pytest.fixture(autouse=True)
+def hermetic(monkeypatch, tmp_path):
+    """Every test: a private temp database, an empty fake keychain, no secrets or hosting variables in the environment,
+    and no cached engine or config from a previous test. A test that wants more must set it up explicitly."""
+    from alaka.api import deps
+
+    for name in secrets.ALL_KEYS + ["DATABASE_URL", "POSTGRES_URL", "ALAKA_ENV", "ALAKA_PLAID_ENV", "ALAKA_PLAID_REDIRECT_URI",
+                                    "ALAKA_ALLOWED_ORIGINS", "ALAKA_RATE_LIMIT_PER_MINUTE", "ALAKA_BACKUP_RECIPIENT", "ALAKA_TARGET_FERNET_KEY"]:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("ALAKA_DATABASE_URL", f"sqlite:///{tmp_path / 'pytest-app.db'}")
+    keyring.set_keyring(_IsolatedKeyring())
+    load_config.cache_clear()
+    deps._engine = None
+    yield
+    deps._engine = None
+    load_config.cache_clear()

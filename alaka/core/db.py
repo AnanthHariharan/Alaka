@@ -1,3 +1,4 @@
+import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -6,7 +7,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
-from alaka.core.config import load_config
+from alaka.core.config import ROOT, load_config
 
 
 class Base(DeclarativeBase):
@@ -24,7 +25,10 @@ def normalize_url(url: str) -> str:
 def make_engine(url: str | None = None):
     url = normalize_url(url or load_config().resolved_database_url())
     if url.startswith("sqlite:///"):
-        Path(url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
+        path = Path(url.removeprefix("sqlite:///"))
+        if "PYTEST_CURRENT_TEST" in os.environ and (ROOT / "data") in path.resolve().parents:
+            raise RuntimeError("refusing to open the real database from a test (isolation failure)")
+        path.parent.mkdir(parents=True, exist_ok=True)
     if url.startswith("postgresql"):
         # Serverless: every invocation is short-lived, so no client-side pool (the host's pooler shares connections).
         # prepare_threshold=None: server-side prepared statements break behind a transaction-mode pooler (PgBouncer).

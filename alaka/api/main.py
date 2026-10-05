@@ -3,13 +3,14 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from alaka.api import accounts, cron, dev, insights, links, review, security, sync
-from alaka.core.config import Config, load_config
+from alaka.api import accounts, cron, dev, insights, links, review, security, spa, sync
+from alaka.core.config import ROOT, Config, load_config
 
 STATIC = Path(__file__).parent / "static"
+WEB_DIST = ROOT / "web" / "dist"  # `npm run build` in web/
 
 
-def create_app(cfg: Config | None = None) -> FastAPI:
+def create_app(cfg: Config | None = None, web_dist: Path | None = None) -> FastAPI:
     cfg = cfg or load_config()
     prod = cfg.is_production
     app = FastAPI(title="Alaka", docs_url=None if prod else "/docs", redoc_url=None, openapi_url=None if prod else "/openapi.json")
@@ -27,6 +28,7 @@ def create_app(cfg: Config | None = None) -> FastAPI:
     def health():
         return {"ok": True}
 
+    spa.mount_spa(app, web_dist if web_dist is not None else WEB_DIST)  # last: the catch-all must not shadow real routes
     return app
 
 
