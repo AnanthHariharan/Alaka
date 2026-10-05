@@ -14,7 +14,7 @@ LOG_DIR = Path.home() / "Library/Logs/alaka"
 def build_plist(hour: int, minute: int) -> dict:
     return {
         "Label": LABEL,
-        "ProgramArguments": [sys.executable, "-m", "alaka.cli", "sync", "--trigger", "schedule"],
+        "ProgramArguments": [sys.executable, "-m", "alaka.cli", "refresh", "--trigger", "schedule"],
         "WorkingDirectory": str(ROOT),
         "StartCalendarInterval": {"Hour": hour, "Minute": minute},
         "StandardOutPath": str(LOG_DIR / "sync.out.log"),

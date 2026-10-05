@@ -16,7 +16,30 @@ class SyncAlreadyRunning(Exception):
     pass
 
 
-def run_sync(engine, client, trigger: str, wait_seconds: int = 0, lock_path: Path = LOCK_PATH, run_id: int | None = None) -> dict:
+def _process(db, jev=None) -> dict:
+    """Classify whatever is new, then match. Each step reports an error code instead of raising (never persists details)."""
+    from alaka.classify.jev import JevClient
+    from alaka.classify.pipeline import run_classification
+    from alaka.core.config import load_config
+    from alaka.flows.matching import run_matching
+
+    cfg, out = load_config(), {}
+    try:
+        out["classify"] = run_classification(db, jev or JevClient(cfg.jev_model, cfg.jev_concurrency), cfg)
+    except Exception as e:
+        db.rollback()
+        out["classify"] = {"error": type(e).__name__}
+    try:
+        out["match"] = run_matching(db, cfg)
+    except Exception as e:
+        db.rollback()
+        out["match"] = {"error": type(e).__name__}
+    return out
+
+
+def run_sync(engine, client, trigger: str, wait_seconds: int = 0, lock_path: Path = LOCK_PATH, run_id: int | None = None,
+             process: bool = False, jev=None) -> dict:
+    """process=True also classifies new transactions and re-runs matching (the daily job: 'refresh')."""
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     fh = open(lock_path, "w")
     try:
@@ -32,6 +55,10 @@ def run_sync(engine, client, trigger: str, wait_seconds: int = 0, lock_path: Pat
             db.add(run); db.commit()
         try:
             report = sync.sync_all(client, db, wait_seconds=wait_seconds)
+            if process and report["status"] != "failed":
+                report |= _process(db, jev)
+                if "error" in (report.get("classify") or {}) or "error" in (report.get("match") or {}):
+                    report["status"] = "partial" if report["status"] == "ok" else report["status"]
             run.status, run.report = report["status"], report
         except Exception as e:  # never persist str(e): could echo request details
             run.status, run.report = "failed", {"error": type(e).__name__}

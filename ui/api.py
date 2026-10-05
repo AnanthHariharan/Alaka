@@ -17,3 +17,10 @@ def post(path: str, json=None):
     if r.status_code >= 400:
         raise RuntimeError(r.json().get("detail", r.text))
     return r.json()
+
+
+def put(path: str, json=None):
+    r = httpx.put(BASE + path, json=json or {}, timeout=30)
+    if r.status_code >= 400:
+        raise RuntimeError(r.json().get("detail", r.text))
+    return r.json()

@@ -128,6 +128,25 @@ def sync(trigger: str = "cli", wait: int = typer.Option(90, help="Seconds to wai
 
 
 @app.command()
+def refresh(trigger: str = "cli", wait: int = typer.Option(90, help="Seconds to wait for a brand-new item's history")):
+    """The daily job: sync from Plaid, classify anything new, then re-run matching."""
+    from alaka.core.db import make_engine
+    from alaka.plaid_io.client import plaid_client
+    from alaka.plaid_io.runner import SyncAlreadyRunning, run_sync
+
+    try:
+        rep = run_sync(make_engine(), plaid_client(), trigger, wait_seconds=wait, process=True)
+    except SyncAlreadyRunning:
+        typer.echo("Another sync is already running."); raise typer.Exit(2)
+    for r in rep.get("items", []):
+        typer.echo(f"{r['institution']}: " + (f"ERRORS {r['errors']}" if r["errors"] else "ok"))
+    c, m = rep.get("classify", {}), rep.get("match", {})
+    typer.echo(f"classified {c.get('total', c.get('error', '-'))} new; matching {'ok' if 'error' not in m else m['error']}; status: {rep.get('status')}")
+    if rep.get("status") != "ok":
+        raise typer.Exit(1)
+
+
+@app.command()
 def status():
     """Per-account coverage: transaction counts, date ranges, latest balance."""
     from sqlalchemy import func, select
@@ -468,6 +487,42 @@ def ui(port: int = 8501):
                         "--browser.gatherUsageStats", "false"], cwd=ROOT)
     finally:
         api.terminate()
+
+
+budget_app = typer.Typer(help="Monthly budgets per category")
+app.add_typer(budget_app, name="budget")
+
+
+@budget_app.command("set")
+def budget_set(category: str, monthly: str = typer.Argument(..., help="Dollars per month, e.g. 600 (use 'none' to remove)")):
+    from alaka.core.config import load_config
+    from alaka.core.db import session_scope
+    from alaka.core.money import dollars_to_cents
+    from alaka.insights import budgets
+
+    with session_scope() as db:
+        budgets.set_budget(db, load_config(), category, None if monthly.lower() == "none" else dollars_to_cents(monthly))
+    typer.echo("ok")
+
+
+@budget_app.command("status")
+def budget_status_cmd(month: str = typer.Argument(None, help="YYYY-MM (default: this month)")):
+    from datetime import date
+
+    from alaka.core.config import load_config
+    from alaka.core.db import session_scope
+    from alaka.core.money import format_cents as f
+    from alaka.insights import budgets
+
+    d = date.today()
+    y, m = map(int, month.split("-")) if month else (d.year, d.month)
+    with session_scope() as db:
+        s = budgets.status(db, load_config(), y, m)
+    typer.echo(f"{s['month']}  day {s['days_elapsed']}/{s['days_in_month']}")
+    for r in s["rows"]:
+        typer.echo(f"{r['category']:28} budget {f(r['budget']) if r['budget'] is not None else '-':>10}  spent {f(r['spent']):>10}  "
+                   f"{'%.0f%%' % r['pct'] if r['pct'] is not None else '':>5}  projected {f(r['projected']):>10}" + ("  OVER" if r["over"] else ""))
+    typer.echo(f"total budget {f(s['total_budget'])}, spent in budgeted categories {f(s['spent_in_budgeted'])}, all spending {f(s['spent_total'])}")
 
 
 if __name__ == "__main__":

@@ -20,7 +20,7 @@ def sync_now(plaid=Depends(get_plaid), db: Session = Depends(get_db)):
 
     def work():
         try:
-            runner.run_sync(get_engine(), plaid, "api", wait_seconds=60, run_id=run.id)
+            runner.run_sync(get_engine(), plaid, "api", wait_seconds=60, run_id=run.id, process=True)
         except runner.SyncAlreadyRunning:
             with Session(get_engine()) as s:
                 r = s.get(SyncRun, run.id)

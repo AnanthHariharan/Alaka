@@ -38,17 +38,23 @@ def rows(db: Session, start: date, end: date, account_ids=None, include_pending=
     return [(t, cl[t.id]) for t in db.scalars(q.order_by(Transaction.posted_date, Transaction.id)) if t.id in cl]
 
 
-def spending_summary(db: Session, start: date, end: date, account_ids=None, include_pending=False) -> dict:
-    gross, refunds, reimb_alloc = defaultdict(int), defaultdict(int), defaultdict(int)
-    unalloc_reimb = 0
-    unresolved = {"count": 0, "spending_cents": 0}
+def _context(db: Session):
+    """Shared lookups: latest classification per transaction, reimbursement->expense links, expense categories/amounts."""
     cl = _latest_classifications(db)
-    rs = rows(db, start, end, account_ids, include_pending, cl)
-    linked_expense = {}  # reimbursement txn id -> [expense txn ids]
+    linked: dict[int, list[int]] = {}
     for l in db.scalars(select(Link).where(Link.kind == "reimbursement")):
-        linked_expense.setdefault(l.from_transaction_id, []).append(l.to_transaction_id)
-    cats = {tid: c.category for tid, c in cl.items()}
-    amounts = {t.id: t.amount_cents for t in db.scalars(select(Transaction).where(Transaction.id.in_([i for v in linked_expense.values() for i in v])))} if linked_expense else {}
+        linked.setdefault(l.from_transaction_id, []).append(l.to_transaction_id)
+    amounts = {}
+    if linked:
+        ids = [i for v in linked.values() for i in v]
+        amounts = {t.id: t.amount_cents for t in db.scalars(select(Transaction).where(Transaction.id.in_(ids)))}
+    return cl, linked, {tid: c.category for tid, c in cl.items()}, amounts
+
+
+def _summarize(rs, linked, cats, amounts, start: date, end: date) -> dict:
+    gross, refunds, reimb_alloc = defaultdict(int), defaultdict(int), defaultdict(int)
+    unalloc_reimb = income = 0
+    unresolved = {"count": 0, "spending_cents": 0}
     for t, c in rs:
         if c.review_status == "needs_review":
             unresolved["count"] += 1
@@ -58,13 +64,14 @@ def spending_summary(db: Session, start: date, end: date, account_ids=None, incl
                 unresolved["spending_cents"] += -t.amount_cents
         elif c.flow_type == "refund":
             refunds[c.category or UNATTRIBUTED] += t.amount_cents
+        elif c.flow_type == "income":
+            income += t.amount_cents
         elif c.flow_type == "reimbursement":
-            exps = linked_expense.get(t.id)
+            exps = linked.get(t.id)
             if exps:
                 for e in exps:
                     reimb_alloc[cats.get(e) or UNATTRIBUTED] += -amounts[e]
-                leftover = t.amount_cents - sum(-amounts[e] for e in exps)
-                unalloc_reimb += max(leftover, 0)
+                unalloc_reimb += max(t.amount_cents - sum(-amounts[e] for e in exps), 0)
             else:
                 unalloc_reimb += t.amount_cents
     cat_names = sorted(set(gross) | set(refunds) | set(reimb_alloc))
@@ -72,9 +79,31 @@ def spending_summary(db: Session, start: date, end: date, account_ids=None, incl
                   "reimbursed": reimb_alloc[k], "net_of_reimbursed": gross[k] - refunds[k] - reimb_alloc[k]} for k in cat_names}
     g, r = sum(gross.values()), sum(refunds.values())
     reimb = sum(reimb_alloc.values()) + unalloc_reimb
-    return {"start": start, "end": end, "gross": g, "refunds": r, "net": g - r,
+    return {"start": start, "end": end, "gross": g, "refunds": r, "net": g - r, "income": income,
             "reimbursements": reimb, "reimbursements_unallocated": unalloc_reimb,
             "net_of_reimbursements": g - r - reimb, "by_category": by_cat, "unresolved": unresolved}
+
+
+def spending_summary(db: Session, start: date, end: date, account_ids=None, include_pending=False) -> dict:
+    cl, linked, cats, amounts = _context(db)
+    return _summarize(rows(db, start, end, account_ids, include_pending, cl), linked, cats, amounts, start, end)
+
+
+def month_bounds(y: int, m: int) -> tuple[date, date]:
+    return date(y, m, 1), date(y + (m == 12), m % 12 + 1, 1) - timedelta(days=1)
+
+
+def monthly(db: Session, start: date, end: date, account_ids=None, include_pending=False) -> list[dict]:
+    """One summary per calendar month in [start, end] (months with no activity included, oldest first)."""
+    cl, linked, cats, amounts = _context(db)
+    out, y, m = [], start.year, start.month
+    while (y, m) <= (end.year, end.month):
+        lo, hi = month_bounds(y, m)
+        s = _summarize(rows(db, max(lo, start), min(hi, end), account_ids, include_pending, cl), linked, cats, amounts, lo, hi)
+        s["month"] = f"{y:04d}-{m:02d}"
+        out.append(s)
+        y, m = (y + (m == 12), m % 12 + 1)
+    return out
 
 
 def _balance_anchor(db: Session, account_id: int):

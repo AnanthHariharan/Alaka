@@ -193,3 +193,29 @@ def test_runner_lock_and_run_logged(env, tmp_path):
     with pytest.raises(runner.SyncAlreadyRunning):
         runner.run_sync(eng, client, "cli", lock_path=lock)
     fh.close()
+
+
+def test_refresh_processes_new_transactions_after_sync(env, tmp_path):
+    eng, db, item, client = env
+    client.transactions_sync.return_value = page(added=[tx("t1", "chk", 42.50)])
+    seen = {}
+    class FakeJev:
+        def ask_many(self, d, reqs, use_cache=True):
+            from alaka.classify.jev import Result
+            seen["n"] = len(reqs)
+            return [Result("jev-t", {"flow_type": {"kind": "choice", "choice": "income", "confidence": 0.99}}) for _ in reqs]
+        stats = type("S", (), {"cache_hits": 0, "api_calls": 0, "failures": 0, "input_tokens": 0, "output_tokens": 0})()
+    rep = runner.run_sync(eng, client, "schedule", lock_path=tmp_path / "l", process=True, jev=FakeJev())
+    assert rep["status"] == "ok" and rep["classify"]["total"] == 1 and "error" not in rep["match"]
+    from alaka.core.models import Classification
+    assert db.query(Classification).count() == 1
+
+
+def test_refresh_survives_classify_failure(env, tmp_path):
+    eng, db, item, client = env
+    client.transactions_sync.return_value = page(added=[tx("t1", "chk", 42.50)])
+    class Boom:
+        def ask_many(self, *a, **k): raise RuntimeError("secret detail")
+    rep = runner.run_sync(eng, client, "schedule", lock_path=tmp_path / "l", process=True, jev=Boom())
+    assert rep["classify"] == {"error": "RuntimeError"} and rep["status"] == "partial"   # synced data kept; no detail leaked
+    assert db.query(Transaction).count() == 1
