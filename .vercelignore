@@ -1,0 +1,15 @@
+# Defence in depth: nothing local and private may ever be uploaded by a CLI deploy.
+data/
+*.db
+*.db-*
+*.sqlite*
+*.age
+*.key
+.env
+.env.*
+.streamlit/
+.venv/
+tests/
+ui/
+docs/
+scripts/

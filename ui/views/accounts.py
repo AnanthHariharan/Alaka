@@ -1,4 +1,3 @@
-import time
 from datetime import date
 
 import streamlit as st
@@ -25,16 +24,12 @@ st.link_button("Link a new institution", f"{BASE}/link")
 
 st.subheader("Sync")
 if st.button("Sync now"):
-    run = post("/api/sync")
-    with st.status("Syncing, classifying and matching…", expanded=True) as box:
-        for _ in range(120):
-            last = get("/api/sync/runs", limit=1)[0]
-            if last["id"] == run["run_id"] and last["status"] != "running":
-                box.update(label=f"Finished: {last['status']}", state="complete" if last["status"] == "ok" else "error")
-                break
-            time.sleep(2)
-        else:
-            box.update(label="Still running; check back shortly", state="running")
+    try:
+        with st.spinner("Syncing, classifying and matching (can take a minute)…"):
+            res = post("/api/sync")   # runs inline and returns when finished
+        (st.success if res["status"] == "ok" else st.warning)(f"Finished: {res['status']}")
+    except RuntimeError as e:         # e.g. a refresh is already running
+        st.warning(str(e))
 runs = get("/api/sync/runs", limit=5)
 st.dataframe([{"when": str(r["started_at"])[:16].replace("T", " "), "trigger": r["trigger"], "status": r["status"]} for r in runs], hide_index=True)
 

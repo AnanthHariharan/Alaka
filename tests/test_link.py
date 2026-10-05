@@ -8,7 +8,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from alaka.api import deps
-from alaka.api.main import app
+from alaka.api.main import create_app
 from alaka.core import models, secrets  # noqa: F401
 from alaka.core.db import Base, make_engine
 from alaka.core.models import Account, Item
@@ -31,6 +31,7 @@ def env():
         {"account_id": "a1", "name": "Plaid Checking", "mask": "0000", "type": "depository", "subtype": "checking"},
         {"account_id": "a2", "name": "Freedom", "mask": "1111", "type": "credit", "subtype": "credit card"},
     ]}
+    app = create_app()   # fresh app per test: the in-memory rate limiter must not carry over between tests
     app.dependency_overrides[deps.get_plaid] = lambda: plaid
     def _db():
         s = sessionmaker(eng, expire_on_commit=False)()
@@ -38,7 +39,6 @@ def env():
         finally: s.close()
     app.dependency_overrides[deps.get_db] = _db
     yield TestClient(app), plaid, eng
-    app.dependency_overrides.clear()
 
 
 def test_classify_accounts():
@@ -107,3 +107,26 @@ def test_refresh_status_marks_needs_relogin(env):
     assert client.post("/api/items/1/refresh-status").json()["status"] == "needs_relogin"
     plaid.item_get.return_value = {"item": {"error": None}}
     assert client.post("/api/items/1/refresh-status").json()["status"] == "healthy"
+
+
+def test_redirect_uri_sent_only_when_configured(env, monkeypatch):
+    client, plaid, _ = env
+    client.post("/api/link/token", json={"kind": "bank"})
+    assert "redirect_uri" not in plaid.link_token_create.call_args[0][0].to_dict()           # local: unset (popup flow)
+    from alaka.core.config import load_config
+    monkeypatch.setenv("ALAKA_PLAID_REDIRECT_URI", "https://alaka.hariharan.uk/oauth-return")
+    load_config.cache_clear()
+    try:
+        client.post("/api/link/token", json={"kind": "bank"})
+        assert plaid.link_token_create.call_args[0][0]["redirect_uri"] == "https://alaka.hariharan.uk/oauth-return"
+        client.post("/api/link/exchange", json={"public_token": "p", "institution_id": "ins_56", "institution_name": "Chase"})
+        client.post("/api/items/1/reconnect-token")                                            # update mode needs it too
+        assert plaid.link_token_create.call_args[0][0]["redirect_uri"] == "https://alaka.hariharan.uk/oauth-return"
+    finally:
+        load_config.cache_clear()
+
+
+def test_oauth_return_serves_the_link_page(env):
+    client, *_ = env
+    r = client.get("/oauth-return")
+    assert r.status_code == 200 and "link-logic.js" in r.text and client.get("/static/link-logic.js").status_code == 200

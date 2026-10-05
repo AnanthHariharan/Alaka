@@ -36,6 +36,7 @@ def _item_out(i: Item, db: Session) -> dict:
 
 
 @router.get("/link", include_in_schema=False)
+@router.get("/oauth-return", include_in_schema=False)  # OAuth banks redirect the browser here; link.js resumes the session
 def link_page():
     return FileResponse(STATIC / "link.html")
 
@@ -53,7 +54,7 @@ def connected(db: Session = Depends(get_db)):
 @router.post("/api/link/token")
 def link_token(req: TokenReq, plaid=Depends(get_plaid)):
     try:
-        return {"link_token": link.create_link_token(plaid, req.kind)}
+        return {"link_token": link.create_link_token(plaid, req.kind, load_config().plaid_redirect_uri)}
     except ValueError as e:
         raise HTTPException(400, str(e))
     except PlaidCallError as e:
@@ -75,7 +76,7 @@ def link_exchange(req: ExchangeReq, db: Session = Depends(get_db), plaid=Depends
 def reconnect_token(item_id: int, db: Session = Depends(get_db), plaid=Depends(get_plaid)):
     item = db.get(Item, item_id) or _404()
     try:
-        return {"link_token": link.create_update_token(plaid, item)}
+        return {"link_token": link.create_update_token(plaid, item, load_config().plaid_redirect_uri)}
     except PlaidCallError as e:
         raise HTTPException(502, str(e))
 
@@ -85,21 +86,6 @@ def refresh_status(item_id: int, db: Session = Depends(get_db), plaid=Depends(ge
     """Call after update-mode Link succeeds (no token exchange needed) or to re-check health."""
     item = db.get(Item, item_id) or _404()
     link.refresh_item_status(plaid, db, item)
-    return _item_out(item, db)
-
-
-@router.post("/api/dev/sandbox-link", include_in_schema=False)
-def dev_sandbox_link(institution_id: str = "ins_109508", db: Session = Depends(get_db), plaid=Depends(get_plaid)):
-    """Sandbox only: create an item without the Link UI, for end-to-end testing."""
-    if load_config().plaid_env != "sandbox":
-        raise HTTPException(403, "sandbox only")
-    from plaid.model.products import Products
-    from plaid.model.sandbox_public_token_create_request import SandboxPublicTokenCreateRequest
-    pt = plaid.sandbox_public_token_create(SandboxPublicTokenCreateRequest(institution_id=institution_id, initial_products=[Products("transactions")]))
-    try:
-        item = link.exchange_public_token(plaid, db, pt["public_token"], institution_id, "Sandbox " + institution_id)
-    except link.DuplicateInstitution as e:
-        raise HTTPException(409, str(e))
     return _item_out(item, db)
 
 

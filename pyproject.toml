@@ -15,16 +15,16 @@ dependencies = [
     "cryptography>=43",
     "pyyaml>=6",
     "httpx>=0.27",
-    "streamlit>=1.38",
-    "pandas>=2",
     "psycopg[binary]>=3.2",
+    "pyrage>=1.4.0",
 ]
 
 [project.scripts]
 alaka = "alaka.cli:app"
 
 [dependency-groups]
-dev = ["pytest>=8", "pytest-asyncio>=0.24"]
+# Local-only tooling. Production installs without these (smaller, less attack surface): the Streamlit UI and tests never ship.
+dev = ["pytest>=8", "pytest-asyncio>=0.24", "streamlit>=1.38", "pandas>=2"]
 
 [build-system]
 requires = ["uv_build>=0.12.23,<0.13.0"]
@@ -33,6 +33,9 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 module-root = ""
 module-name = "alaka"
+
+[tool.vercel]
+entrypoint = "alaka.api.main:app"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

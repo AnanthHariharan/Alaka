@@ -31,74 +31,7 @@
 <div id="msg" class="muted"></div>
 
 <script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js"></script>
-<script>
-const $ = (s) => document.querySelector(s);
-const msg = (t, bad) => { const m = $("#msg"); m.textContent = t; m.className = bad ? "bad" : "muted"; };
-const api = async (path, body) => {
-  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: {"content-type":"application/json"}, body: JSON.stringify(body) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.detail || r.statusText);
-  return j;
-};
-let connected = new Set();
-
-async function refresh() {
-  const items = await api("/api/items");
-  connected = new Set(items.map(i => i.institution_id).filter(Boolean));
-  const box = $("#items"); box.replaceChildren();
-  if (!items.length) { box.innerHTML = '<div class="muted">Nothing linked yet.</div>'; }
-  for (const i of items) {
-    const d = document.createElement("div"); d.className = "card row";
-    const l = document.createElement("div");
-    const b = document.createElement("b"); b.textContent = i.institution; l.append(b);
-    const s = document.createElement("div"); s.className = "muted";
-    s.textContent = `${i.status} · ` + i.accounts.map(a => `${a.name}${a.mask ? " ··" + a.mask : ""} (${a.class})`).join(", ");
-    l.append(s); d.append(l);
-    if (i.status !== "healthy") {
-      const btn = document.createElement("button"); btn.className = "secondary"; btn.textContent = "Reconnect";
-      btn.onclick = () => reconnect(i.id); d.append(btn);
-    }
-    box.append(d);
-  }
-}
-
-function open(token, { onSuccess }) {
-  const handler = Plaid.create({
-    token,
-    onSuccess,
-    onEvent: (name, meta) => {
-      if (name === "SELECT_INSTITUTION" && connected.has(meta.institution_id)) {
-        handler.exit({ force: true });
-        msg(`${meta.institution_name} is already connected. Use Reconnect if it needs repair.`, true);
-      }
-    },
-    onExit: (err) => { if (err) msg(`Link closed: ${err.error_code || "error"}`, true); },
-  });
-  handler.open();
-}
-
-async function link(kind) {
-  try {
-    const { link_token } = await api("/api/link/token", { kind });
-    open(link_token, { onSuccess: async (public_token, meta) => {
-      try {
-        const it = await api("/api/link/exchange", { public_token, institution_id: meta.institution?.institution_id, institution_name: meta.institution?.name || "Unknown" });
-        msg(`Linked ${it.institution} (${it.accounts.length} accounts).`);
-        await refresh();
-      } catch (e) { msg(e.message, true); }
-    }});
-  } catch (e) { msg(e.message, true); }
-}
-
-async function reconnect(id) {
-  try {
-    const { link_token } = await api(`/api/items/${id}/reconnect-token`, {});
-    open(link_token, { onSuccess: async () => { await api(`/api/items/${id}/refresh-status`, {}); msg("Reconnected."); await refresh(); } });
-  } catch (e) { msg(e.message, true); }
-}
-
-document.querySelectorAll("button[data-kind]").forEach(b => b.onclick = () => link(b.dataset.kind));
-refresh().catch(e => msg(e.message, true));
-</script>
+<script src="/static/link-logic.js"></script>
+<script src="/static/link.js"></script>
 </body>
 </html>

@@ -561,18 +561,96 @@ def db_upgrade(url: str = typer.Argument(..., help="Database URL, or env:NAME"))
 @db_app.command("copy")
 def db_copy(target: str = typer.Argument(..., help="Target database URL (empty, at the latest schema), or env:NAME"),
             source: str = typer.Option(None, help="Source URL (default: the configured database)"),
-            allow_orphans: bool = typer.Option(False, help="Copy even if the source has rows that point at missing parents")):
+            allow_orphans: bool = typer.Option(False, help="Copy even if the source has rows that point at missing parents"),
+            reencrypt_tokens: bool = typer.Option(False, "--reencrypt-tokens", help="Re-seal Plaid tokens under the key in $ALAKA_TARGET_FERNET_KEY (use for production)")):
     """Copy everything from one database to another and verify the copy is identical."""
     import json
+    import os
 
-    from alaka.core.copydb import CopyError, copy_database
+    from alaka.core import secrets
+    from alaka.core.copydb import CopyError, copy_database, fernet_reencryptor
     from alaka.core.db import make_engine
 
+    kw = {}
     try:
-        rep = copy_database(make_engine(_resolve_url(source) if source else None), make_engine(_resolve_url(target)), allow_orphans)
+        if reencrypt_tokens:
+            new_key = os.environ.get("ALAKA_TARGET_FERNET_KEY")
+            if not new_key:
+                raise CopyError("set ALAKA_TARGET_FERNET_KEY (the production key) in your environment first")
+            kw["token_transform"], kw["token_check"] = fernet_reencryptor(secrets.require(secrets.FERNET_MASTER_KEY), new_key)
+        rep = copy_database(make_engine(_resolve_url(source) if source else None), make_engine(_resolve_url(target)), allow_orphans, **kw)
     except CopyError as e:
         typer.echo(f"STOPPED: {e}"); raise typer.Exit(1)
     typer.echo(json.dumps(rep, indent=2))
+
+
+backup_app = typer.Typer(help="Encrypted backups (age). The server only ever needs the PUBLIC key.")
+app.add_typer(backup_app, name="backup")
+
+
+@backup_app.command("keygen")
+def backup_keygen(out: str = typer.Option(..., help="Where to write the PRIVATE key (created 0600, never overwritten)")):
+    """Make a key pair. Keep the private key file in your password manager plus an offline copy; share only the public key."""
+    from alaka.core.backup import generate_keypair, write_secret_file
+
+    secret, public = generate_keypair()
+    write_secret_file(out, secret)
+    typer.echo(f"Private key written to {out} (keep it safe: without it backups cannot be opened).")
+    typer.echo(f"Public key (safe to share, set as ALAKA_BACKUP_RECIPIENT): {public}")
+
+
+@backup_app.command("create")
+def backup_create(out: str = typer.Option(..., help="Output file, e.g. alaka-2026-10-05.age"),
+                  recipient: list[str] = typer.Option(None, "--recipient", help="age public key (repeatable). Default: $ALAKA_BACKUP_RECIPIENT"),
+                  database: str = typer.Option(None, help="Database URL or env:NAME (default: the configured database)")):
+    """Write an encrypted backup of the whole database."""
+    import os
+
+    from alaka.core.backup import BackupError, create_backup
+    from alaka.core.db import make_engine
+
+    recipients = recipient or ([os.environ["ALAKA_BACKUP_RECIPIENT"]] if os.environ.get("ALAKA_BACKUP_RECIPIENT") else [])
+    try:
+        blob, summary = create_backup(make_engine(_resolve_url(database) if database else None), recipients)
+    except BackupError as e:
+        typer.echo(f"STOPPED: {e}"); raise typer.Exit(1)
+    with open(out, "xb") as f:   # never overwrite an existing backup
+        f.write(blob)
+    typer.echo(f"{out}: {summary['rows']} rows in {len(summary['tables'])} tables, {len(blob):,} bytes, schema {summary['alembic_revision']}")
+
+
+@backup_app.command("restore-test")
+def backup_restore_test(file: str, identity: str = typer.Option(..., help="Path to your PRIVATE key file")):
+    """Prove a backup works: decrypt, rebuild a scratch database, verify every table against the manifest. Touches nothing real."""
+    import json
+
+    from alaka.core.backup import BackupError, restore_test
+
+    try:
+        rep = restore_test(open(file, "rb").read(), open(identity).read())
+    except (BackupError, OSError) as e:
+        typer.echo(f"FAILED: {e}"); raise typer.Exit(1)
+    typer.echo(json.dumps(rep, indent=2))
+
+
+@backup_app.command("restore")
+def backup_restore(file: str, identity: str = typer.Option(..., help="Path to your PRIVATE key file"),
+                   into: str = typer.Option(..., help="EMPTY target database URL (or env:NAME) at the latest schema")):
+    """Disaster recovery: load a backup into an empty database and verify it."""
+    import json
+
+    from alaka.core.backup import BackupError, restore
+    from alaka.core.copydb import schema_state
+    from alaka.core.db import make_engine
+
+    target = make_engine(_resolve_url(into))
+    cur, head = schema_state(target)
+    if cur != head:
+        typer.echo(f"STOPPED: target schema is {cur or 'empty'}, expected {head}. Run `alaka db upgrade` on it first."); raise typer.Exit(1)
+    try:
+        typer.echo(json.dumps(restore(open(file, "rb").read(), open(identity).read(), target), indent=2))
+    except (BackupError, OSError) as e:
+        typer.echo(f"FAILED: {e}"); raise typer.Exit(1)
 
 
 @db_app.command("parity")

@@ -111,3 +111,60 @@ def test_parity_sqlite_vs_postgres_on_copied_data():
     dst = fresh_engine(); copy_database(src, dst, check_schema=False)
     rep = compare(src, dst, today=date(2026, 10, 5))
     assert rep["differing"] == [] and rep["identical"] == rep["computations_compared"]
+
+
+# ---- re-encrypting Plaid tokens under a new (production) key during the copy
+
+def _items_with_tokens(e, old_key):
+    from cryptography.fernet import Fernet
+    f = Fernet(old_key)
+    s = sessionmaker(e)()
+    s.add(models.Item(id=1, plaid_item_id="i1", institution_name="Chase", access_token_enc=f.encrypt(b"access-production-AAA"), status="healthy"))
+    s.add(models.Item(id=2, plaid_item_id="i2", institution_name="Schwab", access_token_enc=f.encrypt(b"access-production-BBB"), status="healthy"))
+    s.commit(); s.close()
+
+
+def test_copy_reencrypts_tokens_under_the_new_key_and_verifies():
+    from cryptography.fernet import Fernet, InvalidToken
+    from alaka.core.copydb import fernet_reencryptor
+    old, new = Fernet.generate_key(), Fernet.generate_key()
+    src, dst = sqlite_engine(), sqlite_engine()
+    _items_with_tokens(src, old)
+    transform, check = fernet_reencryptor(old.decode(), new.decode())
+    rep = copy_database(src, dst, check_schema=False, token_transform=transform, token_check=check)
+    assert rep["verification"]["tables_identical"] == len(Base.metadata.tables) and rep["tokens_reencrypted"] == 2
+    got = {i.id: i.access_token_enc for i in sessionmaker(dst)().query(models.Item)}
+    assert Fernet(new).decrypt(got[1]) == b"access-production-AAA" and Fernet(new).decrypt(got[2]) == b"access-production-BBB"
+    with pytest.raises(InvalidToken):
+        Fernet(old).decrypt(got[1])                         # the old (local) key no longer opens the production copy
+    assert b"access-production" not in str(rep).encode() and old.decode() not in str(rep) and new.decode() not in str(rep)
+
+
+def test_reencrypt_refuses_identical_keys_and_wrong_source_key():
+    from cryptography.fernet import Fernet
+    from alaka.core.copydb import fernet_reencryptor
+    k = Fernet.generate_key().decode()
+    with pytest.raises(CopyError, match="different"):
+        fernet_reencryptor(k, k)                           # reusing the local key in production defeats the point of rotating
+    old, new, wrong = (Fernet.generate_key().decode() for _ in range(3))
+    src, dst = sqlite_engine(), sqlite_engine()
+    _items_with_tokens(src, old.encode())
+    transform, check = fernet_reencryptor(wrong, new)     # not the key the tokens were sealed with
+    with pytest.raises(CopyError, match="could not be decrypted") as e:
+        copy_database(src, dst, check_schema=False, token_transform=transform, token_check=check)
+    assert "access-production" not in str(e.value)
+    assert sessionmaker(dst)().query(models.Item).count() == 0      # nothing half-copied
+
+
+def test_verification_detects_a_token_that_does_not_match():
+    from cryptography.fernet import Fernet
+    from alaka.core.copydb import fernet_reencryptor
+    old, new = Fernet.generate_key(), Fernet.generate_key()
+    src, dst = sqlite_engine(), sqlite_engine()
+    _items_with_tokens(src, old)
+    transform, check = fernet_reencryptor(old.decode(), new.decode())
+    copy_database(src, dst, check_schema=False, token_transform=transform, token_check=check)
+    with dst.begin() as c:   # corrupt the copy: seal a different token under the new key
+        c.execute(text("update items set access_token_enc = :b where id = 1"), {"b": Fernet(new).encrypt(b"access-production-WRONG")})
+    with pytest.raises(CopyError, match="items"):
+        verify(src, dst, token_check=check)

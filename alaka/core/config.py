@@ -16,6 +16,10 @@ class Thresholds(BaseModel):
 
 
 class Config(BaseModel):
+    env: str = "local"  # local | production (from ALAKA_ENV)
+    plaid_redirect_uri: str | None = None  # needed in production for OAuth banks; unset locally
+    allowed_origins: list[str] = []  # browser origins allowed to make state-changing requests (production)
+    rate_limit_per_minute: int = 120
     plaid_env: str = "sandbox"
     data_start_date: date = date(2026, 1, 1)
     database_url: str = "sqlite:///data/alaka.db"
@@ -31,6 +35,10 @@ class Config(BaseModel):
     categories: dict[str, str] = {}
     flow_types: dict[str, str] = {}
 
+    @property
+    def is_production(self) -> bool:
+        return self.env == "production"
+
     def resolved_database_url(self) -> str:
         url = self.database_url
         if url.startswith("sqlite:///") and not url.startswith("sqlite:////"):
@@ -42,7 +50,21 @@ class Config(BaseModel):
 def load_config(path: Path | None = None) -> Config:
     p = path or ROOT / "config.yaml"
     data = yaml.safe_load(p.read_text()) or {}
-    for env_name, key in (("ALAKA_DATABASE_URL", "database_url"), ("ALAKA_PLAID_ENV", "plaid_env")):
-        if os.environ.get(env_name):
-            data[key] = os.environ[env_name]
+    env = os.environ.get("ALAKA_ENV", "local").lower()
+    data["env"] = env
+    # Hosting providers inject DATABASE_URL / POSTGRES_URL. Only trusted in production: a stray variable in a
+    # developer's shell must never redirect local runs to another database.
+    db_vars = ["ALAKA_DATABASE_URL"] + (["DATABASE_URL", "POSTGRES_URL"] if env == "production" else [])
+    for name in db_vars:
+        if os.environ.get(name):
+            data["database_url"] = os.environ[name]
+            break
+    if os.environ.get("ALAKA_PLAID_ENV"):
+        data["plaid_env"] = os.environ["ALAKA_PLAID_ENV"]
+    if os.environ.get("ALAKA_PLAID_REDIRECT_URI"):
+        data["plaid_redirect_uri"] = os.environ["ALAKA_PLAID_REDIRECT_URI"]
+    if os.environ.get("ALAKA_ALLOWED_ORIGINS"):
+        data["allowed_origins"] = [o.strip() for o in os.environ["ALAKA_ALLOWED_ORIGINS"].split(",") if o.strip()]
+    if os.environ.get("ALAKA_RATE_LIMIT_PER_MINUTE"):
+        data["rate_limit_per_minute"] = int(os.environ["ALAKA_RATE_LIMIT_PER_MINUTE"])
     return Config(**data)

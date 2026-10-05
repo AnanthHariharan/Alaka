@@ -9,7 +9,7 @@ from sqlalchemy.pool import StaticPool
 from typer.testing import CliRunner
 
 from alaka.api import deps
-from alaka.api.main import app as api_app
+from alaka.api.main import create_app
 from alaka.classify.pipeline import current_classification
 from alaka.classify.plaid_map import baseline
 from alaka.core import models  # noqa: F401
@@ -204,6 +204,7 @@ def test_handling_over_time(db):
 def test_api_flow(db):
     t = tx(db, "Target", cat="shopping", status="needs_review")
     def _db(): yield db
+    api_app = create_app()   # fresh app = fresh in-memory rate limiter
     api_app.dependency_overrides[deps.get_db] = _db
     try:
         c = TestClient(api_app)

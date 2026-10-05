@@ -8,7 +8,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from alaka.api import deps
-from alaka.api.main import app as api_app
+from alaka.api.main import create_app
 from alaka.core import models  # noqa: F401
 from alaka.core.config import load_config
 from alaka.core.db import Base
@@ -169,6 +169,7 @@ def test_overview_and_api(db):
     assert o["budget"]["total_budget"] == 30000 and o["budget"]["spent_in_budgeted"] == 25000
 
     def _db(): yield db
+    api_app = create_app()   # fresh app = fresh in-memory rate limiter
     api_app.dependency_overrides[deps.get_db] = _db
     try:
         c = TestClient(api_app)

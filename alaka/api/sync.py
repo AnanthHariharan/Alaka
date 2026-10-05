@@ -1,5 +1,4 @@
-import threading
-from datetime import datetime
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
@@ -13,22 +12,18 @@ router = APIRouter()
 
 
 @router.post("/api/sync")
-def sync_now(plaid=Depends(get_plaid), db: Session = Depends(get_db)):
-    """'Sync now': starts a background sync and returns its run id immediately."""
-    run = SyncRun(trigger="api", started_at=datetime.now(), status="running")
+def sync_now(plaid=Depends(get_plaid), db: Session = Depends(get_db), engine=Depends(get_engine)):
+    """'Sync now': sync + classify + match, run inline. (A serverless function can be frozen once it has responded,
+    so there is no background thread; the caller simply waits for the result.)"""
+    run = SyncRun(trigger="api", started_at=datetime.now(timezone.utc).replace(tzinfo=None), status="running")
     db.add(run); db.commit()
-
-    def work():
-        try:
-            runner.run_sync(get_engine(), plaid, "api", wait_seconds=60, run_id=run.id, process=True)
-        except runner.SyncAlreadyRunning:
-            with Session(get_engine()) as s:
-                r = s.get(SyncRun, run.id)
-                r.status, r.finished_at, r.report = "failed", datetime.now(), {"error": "SyncAlreadyRunning"}
-                s.commit()
-
-    threading.Thread(target=work, daemon=True).start()
-    return {"run_id": run.id, "status": "running"}
+    try:
+        rep = runner.run_sync(engine, plaid, "api", wait_seconds=0, run_id=run.id, process=True)
+    except runner.SyncAlreadyRunning:
+        run.status, run.finished_at, run.report = "failed", datetime.now(timezone.utc).replace(tzinfo=None), {"error": "SyncAlreadyRunning"}
+        db.commit()
+        raise HTTPException(409, "a refresh is already running")
+    return {"run_id": run.id, "status": rep.get("status")}
 
 
 @router.get("/api/sync/runs")

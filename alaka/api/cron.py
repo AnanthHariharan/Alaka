@@ -1,0 +1,45 @@
+"""Daily refresh endpoint for the platform scheduler (Vercel Cron: GET with `Authorization: Bearer $CRON_SECRET`).
+
+Disabled unless CRON_SECRET is configured. Runs sync + classify + match inline under the DB lease, then pings a
+dead-man-switch URL: success ping only for a fully successful run, /fail otherwise. If nothing pings for about a day,
+the monitoring service emails you: that is the "sync stopped" alert.
+"""
+import hmac
+
+import httpx
+from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi.responses import JSONResponse
+
+from alaka.api.deps import get_engine, get_plaid
+from alaka.core import secrets
+from alaka.plaid_io import runner
+
+router = APIRouter()
+
+
+def _ping(ok: bool) -> None:
+    url = secrets.get(secrets.HEALTHCHECK_PING_URL)
+    if not url:
+        return
+    try:
+        httpx.get(url if ok else url.rstrip("/") + "/fail", timeout=5)
+    except Exception:  # monitoring trouble must never break the job
+        pass
+
+
+@router.get("/api/cron/refresh")
+def cron_refresh(authorization: str | None = Header(default=None), engine=Depends(get_engine), plaid=Depends(get_plaid)):
+    expected = secrets.get(secrets.CRON_SECRET)
+    if not expected:
+        raise HTTPException(503, "cron is not configured")
+    scheme, _, token = (authorization or "").partition(" ")
+    if scheme != "Bearer" or not hmac.compare_digest(token.encode(), expected.encode()):  # constant-time compare
+        raise HTTPException(401, "unauthorized")
+    try:
+        rep = runner.run_sync(engine, plaid, "cron", wait_seconds=0, process=True)
+    except runner.SyncAlreadyRunning:
+        raise HTTPException(409, "a refresh is already running")
+    status = rep.get("status")
+    _ping(status == "ok")
+    body = {"status": status, "run_id": rep.get("run_id"), "classified": (rep.get("classify") or {}).get("total")}
+    return JSONResponse({k: v for k, v in body.items() if v is not None}, status_code=500 if status == "failed" else 200)

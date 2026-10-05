@@ -41,7 +41,7 @@ class DuplicateInstitution(Exception):
 def _p(names): return [Products(n) for n in names]
 
 
-def create_link_token(client, kind: str) -> str:
+def create_link_token(client, kind: str, redirect_uri: str | None = None) -> str:
     if kind not in LINK_KINDS:
         raise ValueError(f"kind must be one of {list(LINK_KINDS)}")
     products, required_if, optional = LINK_KINDS[kind]
@@ -51,8 +51,9 @@ def create_link_token(client, kind: str) -> str:
         country_codes=[CountryCode("US")],
         user=LinkTokenCreateRequestUser(client_user_id=USER_ID),
         products=_p(products),
-        # NOTE: redirect_uri deliberately unset in the local PoC (Production needs HTTPS + registration).
     )
+    if redirect_uri:  # production: required for OAuth banks; must be HTTPS and registered in the Plaid Dashboard
+        kwargs["redirect_uri"] = redirect_uri
     if required_if: kwargs["required_if_supported_products"] = _p(required_if)
     if optional: kwargs["optional_products"] = _p(optional)
     if "transactions" in products + required_if + optional:
@@ -113,8 +114,9 @@ def exchange_public_token(client, db: Session, public_token: str, institution_id
     return item
 
 
-def create_update_token(client, item: Item) -> str:
+def create_update_token(client, item: Item, redirect_uri: str | None = None) -> str:
     """Update mode: repairs a broken Item in place. No public-token exchange follows."""
+    extra = {"redirect_uri": redirect_uri} if redirect_uri else {}
     req = LinkTokenCreateRequest(
         client_name="Alaka",
         language="en",
@@ -122,6 +124,7 @@ def create_update_token(client, item: Item) -> str:
         user=LinkTokenCreateRequestUser(client_user_id=USER_ID),
         access_token=secrets.decrypt(item.access_token_enc),
         update=LinkTokenCreateRequestUpdate(account_selection_enabled=True),
+        **extra,
     )
     try:
         return client.link_token_create(req)["link_token"]

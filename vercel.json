@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "alaka/api/main.py": {
+      "maxDuration": 300,
+      "excludeFiles": "{tests/**,ui/**,docs/**,scripts/**,data/**,migrations/**,.streamlit/**,**/__pycache__/**,**/*.db,**/*.age}"
+    }
+  },
+  "crons": [
+    { "path": "/api/cron/refresh", "schedule": "30 13 * * *" }
+  ]
+}
