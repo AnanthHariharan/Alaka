@@ -68,7 +68,19 @@ def test_backup_workflow_is_encrypted_pruned_monitored_and_never_decrypts():
     assert "ALAKA_BACKUP_RECIPIENT" in text                                                   # only the PUBLIC key is used
     assert bk["concurrency"]["cancel-in-progress"] is False                                   # never kill a backup half way
     ping = next(s for s in steps(bk) if "dead-man" in s.get("name", ""))
-    assert ping["if"] == "success()"                                                          # silence = something is wrong
+    assert ping["if"].startswith("success()")                                                 # silence = something is wrong
+
+
+def test_backup_skips_when_unconfigured_and_fails_loudly_when_the_refresh_has_stopped():
+    bk = load("backup.yml")
+    ss = steps(bk)
+    assert any(s.get("id") == "cfg" for s in ss)
+    guarded = [s for s in ss if s.get("id") != "cfg" and "uses" not in s]   # checkout/setup-uv are inert
+    assert all("steps.cfg.outputs.configured" in s.get("if", "") for s in guarded)           # nothing runs unconfigured
+    fresh = next(s for s in ss if "refresh is still running" in s.get("name", ""))
+    assert "alaka backup freshness" in fresh["run"]
+    order = [s.get("name", "") for s in ss]
+    assert order.index("Prune old backups") < order.index(fresh["name"])                      # backup first, then the check
 
 
 def test_dependabot_watches_python_npm_and_actions():

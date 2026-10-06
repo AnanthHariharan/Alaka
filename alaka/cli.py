@@ -632,6 +632,19 @@ def backup_create(out: str = typer.Option(..., help="Output file, e.g. alaka-202
     typer.echo(f"{out}: {summary['rows']} rows in {len(summary['tables'])} tables, {len(blob):,} bytes, schema {summary['alembic_revision']}")
 
 
+@backup_app.command("freshness")
+def backup_freshness(database: str = typer.Option(None, help="Database URL or env:NAME (default: the configured database)"),
+                     max_hours: float = typer.Option(36, help="Fail if the last completed sync is older than this")):
+    """Exit 1 if the daily refresh has stopped (so the backup job, and GitHub's failure email, flag it)."""
+    from alaka.core.db import make_engine
+    from alaka.core.freshness import check_fresh
+
+    ok, msg = check_fresh(make_engine(_resolve_url(database) if database else None), max_hours)
+    typer.echo(("OK: " if ok else "STALE: ") + msg)
+    if not ok:
+        raise typer.Exit(1)
+
+
 @backup_app.command("prune-list")
 def backup_prune_list(today: str = typer.Option(None, help="YYYY-MM-DD (default: today)")):
     """Read backup file names on stdin and print the ones to delete (30 days of dailies + the first of each of 12 months)."""

@@ -65,3 +65,28 @@ def test_cli_prints_only_names_to_delete():
     assert out.exit_code == 0
     lines = out.output.split()
     assert lines and all(l.startswith("alaka-") for l in lines) and names([0])[0] not in lines
+
+
+def test_freshness_check():
+    from tests.conftest import fresh_engine as make
+    fresh_engine = make()
+    from datetime import datetime, timedelta
+
+    from sqlalchemy.orm import Session
+
+    from alaka.core.freshness import check_fresh
+    from alaka.core.models import SyncRun
+
+    now = datetime(2026, 10, 6, 12, 0)
+    ok, msg = check_fresh(fresh_engine, 36, now)
+    assert not ok and "ever been" in msg                                                          # empty database is stale
+    with Session(fresh_engine) as s:
+        s.add(SyncRun(trigger="cron", started_at=now - timedelta(hours=60), finished_at=now - timedelta(hours=60), status="ok"))
+        s.add(SyncRun(trigger="cron", started_at=now - timedelta(hours=2), finished_at=now - timedelta(hours=2), status="failed"))
+        s.commit()
+    ok, msg = check_fresh(fresh_engine, 36, now)
+    assert not ok and "60.0h" in msg                                                          # a failed run does not count
+    with Session(fresh_engine) as s:
+        s.add(SyncRun(trigger="cron", started_at=now - timedelta(hours=20), finished_at=now - timedelta(hours=20), status="partial"))
+        s.commit()
+    assert check_fresh(fresh_engine, 36, now)[0]

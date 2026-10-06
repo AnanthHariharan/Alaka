@@ -1,8 +1,10 @@
 name: Nightly encrypted backup
 
 # Writes an age-encrypted logical backup of the database to a private Cloudflare R2 bucket, then prunes old ones
-# (30 days of dailies + the first of each of 12 months) and pings the dead-man switch. Only the PUBLIC age key is here:
-# these jobs cannot read their own backups. Restore tests are run by a human with the private key.
+# (30 days of dailies + the first of each of 12 months), then fails if the daily refresh has stopped (GitHub emails you
+# on any failure; Vercel sends nothing when a cron stops). Only the PUBLIC age key is here: these jobs cannot read their
+# own backups. Restore tests are run by a human with the private key.
+# An environment with no BACKUP_DATABASE_URL is treated as "not set up yet": the run is skipped with a warning, not failed.
 
 on:
   schedule:
@@ -29,13 +31,23 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
-      - run: uv sync --frozen --no-dev
+      - name: Is this environment configured?
+        id: cfg
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+        run: |
+          if [ -n "${BACKUP_DATABASE_URL}" ]; then echo "configured=true" >> "$GITHUB_OUTPUT"
+          else echo "::warning::No BACKUP_DATABASE_URL in this environment: backup skipped (not set up yet)"; fi
+      - if: steps.cfg.outputs.configured == 'true'
+        run: uv sync --frozen --no-dev
       - name: Create encrypted backup
+        if: steps.cfg.outputs.configured == 'true'
         env:
           DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
           ALAKA_BACKUP_RECIPIENT: ${{ secrets.ALAKA_BACKUP_RECIPIENT }}
         run: uv run alaka backup create --database env:DATABASE_URL --out "alaka-$(date -u +%F).age"
       - name: Upload to R2
+        if: steps.cfg.outputs.configured == 'true'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -44,6 +56,7 @@ jobs:
           R2_BUCKET: ${{ secrets.R2_BUCKET }}
         run: aws s3 cp alaka-*.age "s3://${R2_BUCKET}/" --endpoint-url "${R2_ENDPOINT}"
       - name: Prune old backups
+        if: steps.cfg.outputs.configured == 'true'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -53,8 +66,14 @@ jobs:
         run: |
           aws s3 ls "s3://${R2_BUCKET}/" --endpoint-url "${R2_ENDPOINT}" | awk '{print $4}' | uv run alaka backup prune-list > doomed.txt
           while read -r f; do aws s3 rm "s3://${R2_BUCKET}/${f}" --endpoint-url "${R2_ENDPOINT}"; done < doomed.txt
-      - name: Ping the dead-man switch
-        if: success()
+      - name: Check the daily refresh is still running
+        if: steps.cfg.outputs.configured == 'true'
+        env:
+          DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+        run: uv run alaka backup freshness --database env:DATABASE_URL --max-hours 36
+      - name: Ping the dead-man switch (optional)
+        if: success() && steps.cfg.outputs.configured == 'true'
         env:
           BACKUP_PING_URL: ${{ secrets.BACKUP_PING_URL }}
-        run: curl -fsS -m 10 --retry 3 "${BACKUP_PING_URL}"
+        run: |
+          if [ -n "${BACKUP_PING_URL}" ]; then curl -fsS -m 10 --retry 3 "${BACKUP_PING_URL}"; fi
