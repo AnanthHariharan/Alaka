@@ -103,3 +103,24 @@ def test_probe_cli_exit_codes(monkeypatch):
     monkeypatch.setattr(st, "default_client", lambda: transport(lambda r: httpx.Response(200, text=APP_HTML)))
     bad = CliRunner().invoke(app, ["staging", "probe", "https://x.example"])
     assert bad.exit_code == 1 and "NOT PROTECTED" in bad.output
+
+
+def test_check_tokens_reports_counts_only(monkeypatch):
+    from cryptography.fernet import Fernet
+    from sqlalchemy import insert
+    from typer.testing import CliRunner
+
+    from alaka import cli
+    from alaka.core.models import Item
+    from tests.conftest import fresh_engine
+
+    good, other = Fernet.generate_key(), Fernet.generate_key()
+    eng = fresh_engine()
+    with eng.begin() as c:
+        for tok, key in (("secret-a", good), ("secret-b", good), ("secret-c", other)):
+            c.execute(insert(Item).values(plaid_item_id=tok + "id", institution_name="x", access_token_enc=Fernet(key).encrypt(tok.encode()), status="ok"))
+    monkeypatch.setattr("alaka.core.db.make_engine", lambda url=None: eng)
+    monkeypatch.setenv("ALAKA_TARGET_FERNET_KEY", good.decode())
+    res = CliRunner().invoke(cli.app, ["db", "check-tokens", "sqlite://"])
+    assert res.exit_code == 1 and "opened with this key: 2, not opened: 1" in res.output
+    assert "secret" not in res.output and good.decode() not in res.output

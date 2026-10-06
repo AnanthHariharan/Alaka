@@ -597,6 +597,33 @@ def db_copy(target: str = typer.Argument(..., help="Target database URL (empty, 
     typer.echo(json.dumps(rep, indent=2))
 
 
+@db_app.command("check-tokens")
+def db_check_tokens(database: str = typer.Argument(..., help="Database URL, or env:NAME")):
+    """Can the key in $ALAKA_TARGET_FERNET_KEY open every stored Plaid token? Prints counts only, never a token."""
+    import os
+
+    from cryptography.fernet import Fernet, InvalidToken
+    from sqlalchemy import select
+
+    from alaka.core.db import make_engine
+    from alaka.core.models import Item
+
+    key = os.environ.get("ALAKA_TARGET_FERNET_KEY")
+    if not key:
+        raise typer.BadParameter("set ALAKA_TARGET_FERNET_KEY first")
+    f = Fernet(key.encode())
+    ok = bad = 0
+    with make_engine(_resolve_url(database)).connect() as c:
+        for (ct,) in c.execute(select(Item.access_token_enc)):
+            try:
+                f.decrypt(bytes(ct)); ok += 1
+            except InvalidToken:
+                bad += 1
+    typer.echo(f"tokens opened with this key: {ok}, not opened: {bad}")
+    if bad:
+        raise typer.Exit(1)
+
+
 backup_app = typer.Typer(help="Encrypted backups (age). The server only ever needs the PUBLIC key.")
 app.add_typer(backup_app, name="backup")
 
