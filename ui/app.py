@@ -1,6 +1,6 @@
 import streamlit as st
 
-st.set_page_config(page_title="Alaka", page_icon="💠", layout="wide")
+st.set_page_config(page_title="alakā", page_icon="💠", layout="wide")
 pages = [
     st.Page("views/overview.py", title="Overview", icon="🏠", default=True),
     st.Page("views/spending.py", title="Spending", icon="🧾"),

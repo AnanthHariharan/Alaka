@@ -60,7 +60,7 @@ export default function Budgets() {
               {s.total_budget ? (
                 <div className="card">
                   <div className="row between"><strong>Total</strong><span className="muted small">{formatCents(s.spent_in_budgeted)} of {formatCents(s.total_budget)} ({pct.toFixed(0)}%) · day {s.days_elapsed} of {s.days_in_month}</span></div>
-                  <div style={{ marginTop: 8 }}><Bar label="Total budget used" pct={pct} tone={pct > 100 ? "bad" : undefined} /></div>
+                  <div style={{ marginTop: 8 }}><Bar label="Total budget used" pct={pct} tone={pct > 100 ? "bad" : undefined} pace={(s.days_elapsed / s.days_in_month) * 100} /></div>
                 </div>
               ) : null}
               <p className="muted small">All spending this month: {formatCents(s.spent_total)}{s.unattributed ? ` · ${formatCents(s.unattributed)} is unattributed (refunds or spending without a category)` : ""}</p>
@@ -72,7 +72,7 @@ export default function Budgets() {
                       <span className="small">{formatCents(r.spent)} of {formatCents(r.budget)} ({formatPct(r.pct)}) · {r.over ? <span className="neg">over budget</span> : r.projected_over ? <span style={{ color: "var(--warn)" }}>on pace for {formatCents(r.projected)}</span> : `${formatCents(r.remaining)} left`}</span>
                     ) : <span className="muted small">{formatCents(r.spent)} · no budget</span>}
                   </div>
-                  {r.budget ? <div style={{ marginTop: 8 }}><Bar label={`${titleCase(r.category)} budget used`} pct={r.pct ?? 0} tone={r.over ? "bad" : r.projected_over ? "warn" : undefined} /></div> : null}
+                  {r.budget ? <div style={{ marginTop: 8 }}><Bar label={`${titleCase(r.category)} budget used`} pct={r.pct ?? 0} tone={r.over ? "bad" : r.projected_over ? "warn" : undefined} pace={(s.days_elapsed / s.days_in_month) * 100} /></div> : null}
                 </div>
               ))}
             </div>

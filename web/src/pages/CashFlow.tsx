@@ -3,6 +3,7 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { api } from "../api";
 import { Async, Metric, Money, PageHeader, Table } from "../components/ui";
 import { formatCents } from "../format";
+import { CHART, SERIES, dollars } from "../palette";
 import type { CashflowRow } from "../types";
 
 export default function CashFlow() {
@@ -19,17 +20,17 @@ export default function CashFlow() {
               <div className="card chartbox">
                 <ResponsiveContainer>
                   <BarChart data={chart}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
-                    <XAxis dataKey="month" stroke="var(--muted)" fontSize={12} />
-                    <YAxis stroke="var(--muted)" fontSize={12} tickFormatter={(v: number) => `$${v.toLocaleString()}`} />
-                    <Tooltip formatter={(v) => formatCents(Math.round(Number(v) * 100))} contentStyle={{ background: "var(--panel)", border: "1px solid var(--line)" }} />
-                    <Legend />
-                    <Bar isAnimationActive={false} dataKey="Income" fill="#4e79a7" />
-                    <Bar isAnimationActive={false} dataKey="Spending" fill="#f28e2b" />
+                    <CartesianGrid {...CHART.grid} />
+                    <XAxis dataKey="month" {...CHART.axis} />
+                    <YAxis {...CHART.yAxis} tickFormatter={dollars} />
+                    <Tooltip formatter={(v) => formatCents(Math.round(Number(v) * 100))} {...CHART.tooltip} />
+                    <Legend {...CHART.legend} />
+                    <Bar isAnimationActive={false} dataKey="Income" fill={SERIES.income} maxBarSize={28} radius={[2, 2, 0, 0]} />
+                    <Bar isAnimationActive={false} dataKey="Spending" fill={SERIES.spending} maxBarSize={28} radius={[2, 2, 0, 0]} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
-              <div className="grid g4" style={{ margin: "14px 0" }}><Metric label="Net cash flow, all months" value={<Money cents={total} signed />} /></div>
+              <div className="grid g4" style={{ margin: "16px 0" }}><Metric label="Net cash flow, all months" value={<Money cents={total} signed />} /></div>
               <Table>
                 <thead><tr><th>Month</th><th className="num">Income</th><th className="num">Reimbursements</th><th className="num">Spending</th><th className="num">Net</th><th className="num">Awaiting review</th></tr></thead>
                 <tbody>
