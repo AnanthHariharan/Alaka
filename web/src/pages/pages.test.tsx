@@ -24,65 +24,99 @@ const reviewRoutes = (list: ReviewItem[]) => ({
   "GET /api/review/queue": list, "GET /api/review/audit": list,
 });
 
-describe("Review", () => {
-  it("shows the suggestion, confidence and always-ask marker", async () => {
+describe("Review (Inbox)", () => {
+  const saved = (calls: ReturnType<typeof mockApi>, path: string) => waitFor(() => expect(calls.find((c) => c.method === "POST" && c.path === path)).toBeTruthy());
+
+  it("asks a plain question with a plain reason, no raw confidence numbers", async () => {
     mockApi(reviewRoutes([item()]));
-    renderPage(<Review />);
+    renderPage(<Review undoMs={0} />);
     const card = await screen.findByRole("article", { name: /amazon/i });
     expect(within(card).getByText("-$24.43")).toBeInTheDocument();
-    expect(within(card).getByText(/0\.96 \/ 1\.00/)).toBeInTheDocument();
-    expect(within(card).getByText(/always-ask merchant/i)).toBeInTheDocument();
+    expect(within(card).getByText("Shopping?")).toBeInTheDocument();
+    expect(within(card).getByText(/amazon can be many different things/i)).toBeInTheDocument();
+    expect(within(card).queryByText(/0\.96/)).not.toBeInTheDocument();
   });
 
-  it("accepting posts to the accept endpoint", async () => {
+  it("'Looks right' keeps the suggestion and posts to accept", async () => {
     const calls = mockApi({ ...reviewRoutes([item()]), "POST /api/review/7/accept": { ok: true, remaining: 0 } });
-    renderPage(<Review />);
-    await userEvent.click(await screen.findByRole("button", { name: /accept/i }));
-    await waitFor(() => expect(calls.some((c) => c.method === "POST" && c.path === "/api/review/7/accept")).toBe(true));
+    renderPage(<Review undoMs={0} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Looks right" }));
+    await saved(calls, "/api/review/7/accept");
+    expect(await screen.findByText(/all sorted/i)).toBeInTheDocument();
   });
 
-  it("correcting sends the chosen type, category, tag and 'always apply'", async () => {
+  it("picking another category, the work-expense tag and 'always' sends a correction", async () => {
     const calls = mockApi({ ...reviewRoutes([item()]), "POST /api/review/7/correct": { ok: true, rule_created: "Amazon", remaining: 0 } });
-    renderPage(<Review />);
-    await userEvent.click(await screen.findByRole("button", { name: "Correct" }));
-    await userEvent.selectOptions(screen.getByLabelText("Category"), "housing");
-    await userEvent.click(screen.getByLabelText(/reimbursable/i));
-    await userEvent.click(screen.getByLabelText(/always apply to/i));
-    await userEvent.click(screen.getByRole("button", { name: /save correction/i }));
-    await waitFor(() => expect(calls.find((c) => c.path === "/api/review/7/correct")).toBeTruthy());
+    renderPage(<Review undoMs={0} />);
+    await userEvent.click(await screen.findByRole("button", { name: /housing/i }));
+    await userEvent.click(screen.getByLabelText(/work expense/i));
+    await userEvent.click(screen.getByLabelText(/always sort amazon/i));
+    await userEvent.click(screen.getByRole("button", { name: "Save as Housing" }));
+    await saved(calls, "/api/review/7/correct");
     expect(calls.find((c) => c.path === "/api/review/7/correct")?.body).toEqual({ flow_type: "spending", category: "housing", always: true, tags: { is_reimbursable: true } });
   });
 
-  it("a non-spending correction sends no category and no tags", async () => {
+  it("a non-spending answer sends no category and no tags", async () => {
     const calls = mockApi({ ...reviewRoutes([item()]), "POST /api/review/7/correct": { ok: true, rule_created: null, remaining: 0 } });
-    renderPage(<Review />);
-    await userEvent.click(await screen.findByRole("button", { name: "Correct" }));
-    await userEvent.selectOptions(screen.getByLabelText("Type"), "income");
-    expect(screen.queryByLabelText("Category")).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: /save correction/i }));
-    await waitFor(() => expect(calls.find((c) => c.path === "/api/review/7/correct")).toBeTruthy());
+    renderPage(<Review undoMs={0} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Income" }));
+    expect(screen.queryByLabelText(/work expense/i)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Save as income" }));
+    await saved(calls, "/api/review/7/correct");
     expect(calls.find((c) => c.path === "/api/review/7/correct")?.body).toEqual({ flow_type: "income", category: null, always: false, tags: null });
   });
 
-  it("won't save a spending correction until a category is chosen", async () => {
-    mockApi({ ...reviewRoutes([item({ suggestion: { ...item().suggestion, category: null } })]) });
-    renderPage(<Review />);
-    await userEvent.click(await screen.findByRole("button", { name: "Correct" }));
-    expect(screen.getByRole("button", { name: /save correction/i })).toBeDisabled();
+  it("won't save spending until a category is chosen", async () => {
+    mockApi(reviewRoutes([item({ suggestion: { ...item().suggestion, category: null } })]));
+    renderPage(<Review undoMs={0} />);
+    expect(await screen.findByRole("button", { name: "Pick a category" })).toBeDisabled();
+    expect(screen.getByText("What was this for?")).toBeInTheDocument();
   });
 
-  it("shows the server's message when saving fails, without crashing", async () => {
+  it("keyboard: a number picks a category and Enter saves", async () => {
+    const calls = mockApi({ ...reviewRoutes([item()]), "POST /api/review/7/correct": { ok: true, rule_created: null, remaining: 0 } });
+    renderPage(<Review undoMs={0} />);
+    await screen.findByRole("article", { name: /amazon/i });
+    await userEvent.keyboard("2");  // suggested category first, then config order: shopping, housing, food_and_drink
+    expect(screen.getByRole("button", { name: /^2\s*housing$/i })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.keyboard("{Enter}");
+    await saved(calls, "/api/review/7/correct");
+  });
+
+  it("holds the save during the undo window, and Undo cancels it", async () => {
+    const calls = mockApi({ ...reviewRoutes([item()]), "POST /api/review/7/accept": { ok: true, remaining: 0 } });
+    renderPage(<Review undoMs={60_000} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Looks right" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(/amazon saved as shopping/i);
+    await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+    expect(await screen.findByRole("article", { name: /amazon/i })).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "POST")).toBe(false);
+  });
+
+  it("answers repeated charges from one merchant together", async () => {
+    const calls = mockApi({ ...reviewRoutes([item(), item({ id: 8, amount_cents: -1000, amount: "-$10.00" })]),
+      "POST /api/review/7/accept": { ok: true, remaining: 1 }, "POST /api/review/8/accept": { ok: true, remaining: 0 } });
+    renderPage(<Review undoMs={0} />);
+    const card = await screen.findByRole("article", { name: /amazon/i });
+    expect(within(card).getByText(/2 charges/)).toBeInTheDocument();
+    await userEvent.click(within(card).getByRole("button", { name: "Looks right" }));
+    await saved(calls, "/api/review/8/accept");
+    await saved(calls, "/api/review/7/accept");
+  });
+
+  it("shows the server's message when saving fails and puts the item back", async () => {
     mockApi({ ...reviewRoutes([item()]), "POST /api/review/7/accept": { __status: 400, body: { detail: "spending needs a category: use correct()" } } });
-    renderPage(<Review />);
-    await userEvent.click(await screen.findByRole("button", { name: /accept/i }));
+    renderPage(<Review undoMs={0} />);
+    await userEvent.click(await screen.findByRole("button", { name: "Looks right" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/needs a category/i);
+    expect(await screen.findByRole("article", { name: /amazon/i })).toBeInTheDocument();
   });
 
-  it("celebrates an empty queue and can switch to an audit sample", async () => {
+  it("an empty queue says so and offers a spot-check", async () => {
     const calls = mockApi(reviewRoutes([]));
-    renderPage(<Review />);
+    renderPage(<Review undoMs={0} />);
     expect(await screen.findByText(/nothing waiting/i)).toBeInTheDocument();
-    await userEvent.click(screen.getByLabelText(/audit sample/i));
+    await userEvent.click(screen.getByRole("button", { name: /spot-check past answers/i }));
     await waitFor(() => expect(calls.some((c) => c.path === "/api/review/audit")).toBe(true));
   });
 });
@@ -181,20 +215,38 @@ describe("Overview", () => {
     month: { label: "2026-10", gross: 278014, net: 276967, net_of_reimbursements: 276967, income: 0, cash_flow: -276967, unresolved: { count: 3, spending_cents: 2394 } },
     budget: { total_budget: 0, spent_in_budgeted: 0, days_elapsed: 5, days_in_month: 31 }, review: { needs_review: 3, flagged: 0, total: 3 },
     last_sync: { status: "ok", finished_at: "2026-10-05T08:59:40", trigger: "cli" }, connections_needing_attention: [], ...over });
+  const month = (m: string, cats: Record<string, number>) => ({ month: m, gross: 0, refunds: 0, net: 0, income: 0, reimbursements: 0, reimbursements_unallocated: 0, net_of_reimbursements: 0,
+    unresolved: { count: 0, spending_cents: 0 }, by_category: Object.fromEntries(Object.entries(cats).map(([k, v]) => [k, { gross: v, refunds: 0, net: v, reimbursed: 0, net_of_reimbursed: v }])) });
+  const routes = (over = {}) => ({
+    "GET /api/insights/overview": overview(over), "GET /api/insights/unusual": [],
+    "GET /api/insights/networth": { total: 0, by_class: {}, accounts: [], missing: [], stale_manual: [] }, "GET /api/insights/networth/series": [],
+    "GET /api/insights/subscriptions": { subscriptions: [], active_monthly_cents: 0, active_yearly_cents: 0 },
+    "GET /api/insights/spending": (c: { path: string }) => c && [month("2026-10", { food_and_drink: 41200, shopping: 35600 })],
+  });
 
-  it("shows headline numbers formatted from cents", async () => {
-    mockApi({ "GET /api/insights/overview": overview(), "GET /api/insights/unusual": [] });
+  it("leads with a rounded net worth and whole-dollar month figures", async () => {
+    mockApi(routes());
     renderPage(<Overview />);
-    expect(await screen.findByText("$55,693.29")).toBeInTheDocument();
-    expect(screen.getByText("$2,769.67")).toBeInTheDocument();
-    expect(screen.getByText("-$2,769.67")).toBeInTheDocument();
+    expect(await screen.findByText("$55.7k")).toBeInTheDocument();
+    expect(screen.getByText("$55.7k")).toHaveAttribute("title", "$55,693.29");
+    expect(screen.getAllByText("$2,770")).toHaveLength(2);  // spent this month, and "out" under kept so far
+    expect(screen.getByText("-$2,770")).toBeInTheDocument(); // kept so far
     expect(screen.getByText(/no budgets set yet/i)).toBeInTheDocument();
   });
 
-  it("raises an alert for a connection needing attention", async () => {
-    mockApi({ "GET /api/insights/overview": overview({ connections_needing_attention: [{ institution: "Chase", status: "needs_relogin" }] }), "GET /api/insights/unusual": [] });
+  it("lists what needs attention as actions", async () => {
+    mockApi(routes({ connections_needing_attention: [{ institution: "Chase", status: "login_required" }] }));
     renderPage(<Overview />);
-    expect(await screen.findByRole("alert")).toHaveTextContent(/chase needs attention/i);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/chase needs you to sign in again/i);
+    expect(screen.getByText("Sort 3 new transactions")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Start" })).toHaveAttribute("href", "/review");
+  });
+
+  it("ranks this month's categories", async () => {
+    mockApi(routes());
+    renderPage(<Overview />);
+    const food = await screen.findByRole("link", { name: /food and drink/i });
+    expect(food).toHaveTextContent("$412");
   });
 
   it("shows a retry button when the API fails", async () => {

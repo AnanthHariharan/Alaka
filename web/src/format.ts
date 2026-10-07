@@ -49,3 +49,69 @@ export function recentMonths(n: number, from = new Date()): string[] {
   for (let i = 0; i < n; i++) out.push(currentMonth(new Date(from.getFullYear(), from.getMonth() - i, 1)));
   return out;
 }
+
+// ---------- people-friendly formats (display only) ----------
+
+/** Whole dollars for headline figures: 104049 -> "$1,040". Exact cents stay available via formatCents. */
+export function formatWhole(cents: number | null | undefined): string {
+  if (cents === null || cents === undefined) return "–";
+  const sign = cents < 0 ? "-" : "";
+  const dollars = Math.round(Math.abs(cents) / 100).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${sign}$${dollars}`;
+}
+
+/** Short figures for summaries: 17679382 -> "$176.8k", 312000000 -> "$3.1M". Under $10,000 stays whole dollars. */
+export function formatCompact(cents: number | null | undefined): string {
+  if (cents === null || cents === undefined) return "–";
+  const abs = Math.abs(cents) / 100;
+  if (abs < 10_000) return formatWhole(cents);
+  const sign = cents < 0 ? "-" : "";
+  const [n, unit] = abs >= 1_000_000 ? [abs / 1_000_000, "M"] : [abs / 1_000, "k"];
+  return `${sign}$${n.toFixed(1).replace(/\.0$/, "")}${unit}`;
+}
+
+/** "2026-10-03" -> a local Date (no UTC shift). */
+export function parseDay(iso: string): Date {
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  return new Date(y as number, (m as number) - 1, d as number);
+}
+
+/** "2026-10-03" -> "Oct 3". */
+export function formatDay(iso: string | null | undefined): string {
+  return iso ? parseDay(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "–";
+}
+
+/** "2026-10-03" -> "Saturday, Oct 3". */
+export function formatWeekday(iso: string | null | undefined): string {
+  return iso ? parseDay(iso).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" }) : "–";
+}
+
+/** Server timestamps are naive UTC. -> "just now", "12 minutes ago", "2 hours ago", "yesterday", "3 days ago". */
+export function timeAgo(iso: string | null | undefined, now = new Date()): string {
+  if (!iso) return "never";
+  const t = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
+  if (Number.isNaN(t)) return "–";
+  const mins = Math.max(0, Math.round((now.getTime() - t) / 60_000));
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins} minute${mins === 1 ? "" : "s"} ago`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? "yesterday" : `${days} days ago`;
+}
+
+/** Whole days between two YYYY-MM-DD dates (b - a). */
+export function daysBetween(a: string, b: string): number {
+  return Math.round((parseDay(b).getTime() - parseDay(a).getTime()) / 86_400_000);
+}
+
+/** Category and flow-type keys in plain words. */
+const LABELS: Record<string, string> = {
+  food_and_drink: "Food and drink", subscriptions_and_software: "Subscriptions", health_and_wellness: "Health",
+  gifts_and_giving: "Gifts and giving", cash_and_p2p: "Cash and payments to people", other: "Other",
+  internal_transfer: "Moving my own money", credit_card_payment: "Card payment", investment_activity: "Investing",
+  reimbursement: "Paid back to me", refund: "Refund", income: "Income", spending: "Spending",
+};
+export function label(key: string | null | undefined): string {
+  return key ? LABELS[key] ?? titleCase(key) : "–";
+}

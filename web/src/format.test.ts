@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { centsToInput, currentMonth, formatCents, formatPct, parseDollars, recentMonths, titleCase } from "./format";
+import { centsToInput, currentMonth, daysBetween, formatCents, formatCompact, formatDay, formatPct, formatWeekday, formatWhole, label, parseDollars, recentMonths, timeAgo, titleCase } from "./format";
 
 describe("formatCents", () => {
   it.each([
@@ -42,5 +42,33 @@ describe("misc formatting", () => {
   });
   it("lists recent months across a year boundary, newest first", () => {
     expect(recentMonths(4, new Date(2026, 1, 15))).toEqual(["2026-02", "2026-01", "2025-12", "2025-11"]);
+  });
+});
+
+describe("people-friendly formats", () => {
+  it("rounds headline money", () => {
+    expect(formatWhole(104049)).toBe("$1,040");
+    expect(formatWhole(-276967)).toBe("-$2,770");
+    expect(formatCompact(17679382)).toBe("$176.8k");
+    expect(formatCompact(312000000)).toBe("$3.1M");
+    expect(formatCompact(5000000)).toBe("$50k");
+    expect(formatCompact(-361489)).toBe("-$3,615");
+  });
+  it("writes dates the way people say them", () => {
+    expect(formatDay("2026-10-03")).toBe("Oct 3");
+    expect(formatWeekday("2026-10-03")).toBe("Saturday, Oct 3");
+    expect(daysBetween("2026-08-14", "2026-10-05")).toBe(52);
+  });
+  it("says how long ago a naive-UTC server timestamp was", () => {
+    const now = new Date("2026-10-07T15:00:00Z");
+    expect(timeAgo("2026-10-07T14:59:40", now)).toBe("just now");
+    expect(timeAgo("2026-10-07T13:00:00", now)).toBe("2 hours ago");
+    expect(timeAgo("2026-10-06T12:00:00", now)).toBe("yesterday");
+    expect(timeAgo(null, now)).toBe("never");
+  });
+  it("names categories and flow types plainly", () => {
+    expect(label("food_and_drink")).toBe("Food and drink");
+    expect(label("internal_transfer")).toBe("Moving my own money");
+    expect(label("travel")).toBe("Travel");
   });
 });

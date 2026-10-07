@@ -4,7 +4,8 @@ import { Link, NavLink, Route, Routes } from "react-router-dom";
 import { api } from "./api";
 import { Loading } from "./components/ui";
 import Overview from "./pages/Overview";
-import type { ReviewCount } from "./types";
+import { timeAgo } from "./format";
+import type { Overview as OverviewData, ReviewCount } from "./types";
 
 // Each page loads on demand, so the charting library is only downloaded on pages that draw charts.
 const Spending = lazy(() => import("./pages/Spending"));
@@ -24,15 +25,14 @@ const NAV = [
   { to: "/budgets", label: "Budgets" },
   { to: "/subscriptions", label: "Subscriptions" },
   { to: "/accounts", label: "Accounts" },
-  { to: "/review", label: "Review", badge: true },
+  { to: "/review", label: "Inbox", badge: true },
   { to: "/accuracy", label: "Accuracy" },
 ];
 
-// The day, written out as a ledger would date its page.
-const today = () => new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
-
 export default function App() {
   const count = useQuery({ queryKey: ["review-count"], queryFn: () => api.get<ReviewCount>("/api/review/count") });
+  const overview = useQuery({ queryKey: ["overview"], queryFn: () => api.get<OverviewData>("/api/insights/overview") });
+  const sync = overview.data?.last_sync;
   return (
     <div className="layout">
       <nav className="nav" aria-label="Main">
@@ -43,7 +43,7 @@ export default function App() {
             {n.badge && count.data && count.data.total > 0 ? <span className="badge" aria-label={`${count.data.total} waiting`}>{count.data.total}</span> : null}
           </NavLink>
         ))}
-        <div className="nav-foot">{today()}</div>
+        {sync ? <div className="nav-foot"><b>Updated {timeAgo(sync.finished_at)}</b>{sync.status === "ok" ? "Synced automatically each day" : "The last update didn't finish"}</div> : null}
       </nav>
       <main>
         <Suspense fallback={<Loading />}>
