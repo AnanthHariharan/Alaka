@@ -1,60 +1,18 @@
 import { describe, expect, it } from "vitest";
+import { monthEnd, monthLabel, shiftMonth } from "./format";
 import { pctText } from "./pages/Accuracy";
-import { budgetChanges } from "./pages/Budgets";
-import { seriesRows } from "./pages/NetWorth";
 import { categoryRows, monthChange, paceText, samePointLastMonth } from "./pages/Overview";
 import { groupItems, questionText, whyText } from "./pages/Review";
-import { monthTotal, pivotSpending } from "./pages/Spending";
-import type { MonthSummary, NetWorthPoint, ReviewItem } from "./types";
+import { budgetStatus } from "./pages/cashflow/Budgets";
+import { flowStats } from "./pages/cashflow/InOut";
+import { comparisonRange, spendRows } from "./pages/cashflow/Spending";
+import { connections, inRange } from "./pages/Wealth";
+import type { AccountRow, BudgetRow, CashflowRow, MonthSummary, ReviewItem } from "./types";
 
 const month = (m: string, by: Record<string, [number, number, number, number]>): MonthSummary => ({
   month: m, gross: 0, refunds: 0, net: 0, income: 0, reimbursements: 0, reimbursements_unallocated: 0, net_of_reimbursements: 0,
   unresolved: { count: 0, spending_cents: 0 },
   by_category: Object.fromEntries(Object.entries(by).map(([c, [gross, refunds, net, reimbursed]]) => [c, { gross, refunds, net, reimbursed, net_of_reimbursed: net - reimbursed }])),
-});
-
-describe("pivotSpending", () => {
-  const months = [month("2026-01", { food: [10000, 0, 10000, 0], housing: [50000, 0, 50000, 0] }), month("2026-02", { food: [20000, 5000, 15000, 2000] })];
-
-  it("orders categories by total spend, biggest first", () => expect(pivotSpending(months, "gross").categories).toEqual(["housing", "food"]));
-  it("uses the chosen basis and converts cents to dollars for display", () => {
-    expect(pivotSpending(months, "gross").rows[1]).toEqual({ month: "2026-02", food: 200 });
-    expect(pivotSpending(months, "net").rows[1]).toEqual({ month: "2026-02", food: 150 });
-    expect(pivotSpending(months, "net_of_reimbursed").rows[1]).toEqual({ month: "2026-02", food: 130 });
-  });
-  it("monthTotal picks the matching field", () => {
-    const m = { ...months[0]!, gross: 1, net: 2, net_of_reimbursements: 3 };
-    expect([monthTotal(m, "gross"), monthTotal(m, "net"), monthTotal(m, "net_of_reimbursed")]).toEqual([1, 2, 3]);
-  });
-});
-
-describe("seriesRows", () => {
-  it("keeps a missing class as null (so its line starts later) and converts to dollars", () => {
-    const pts: NetWorthPoint[] = [
-      { date: "2026-03-31", by_class: { cash: 6000000, investment: null, retirement: null, hsa: null, credit: -2000000 }, total: 4000000, complete: false },
-      { date: "2026-10-05", by_class: { cash: 976975, investment: 1275203, retirement: 3247042, hsa: 320051, credit: -249942 }, total: 0, complete: true },
-    ];
-    const rows = seriesRows(pts);
-    expect(rows[0]).toMatchObject({ date: "2026-03-31", cash: 60000, investment: null, credit: -20000 });
-    expect(rows[1]).toMatchObject({ investment: 12752.03, credit: -2499.42 });
-  });
-});
-
-describe("budgetChanges", () => {
-  const current = { housing: 150000, food_and_drink: 60000 };
-  it("sends only what changed", () => {
-    const { puts, errors } = budgetChanges(current, { housing: "1500.00", food_and_drink: "650", shopping: "" });
-    expect(puts).toEqual([{ category: "food_and_drink", monthly: "650.00" }]);
-    expect(errors).toEqual({});
-  });
-  it("blank removes an existing budget", () => expect(budgetChanges(current, { housing: "" }).puts).toEqual([{ category: "housing", monthly: null }]));
-  it("normalises amounts the way the server parses them", () => expect(budgetChanges({}, { travel: "$1,250.5" }).puts).toEqual([{ category: "travel", monthly: "1250.50" }]));
-  it("reports invalid text and does not send it", () => {
-    const { puts, errors } = budgetChanges(current, { housing: "lots", shopping: "-5", other: "12.345" });
-    expect(puts).toEqual([]);
-    expect(Object.keys(errors).sort()).toEqual(["housing", "other", "shopping"]);
-  });
-  it("treats unchanged formatting as unchanged", () => expect(budgetChanges(current, { housing: " 1500.00 " }).puts).toEqual([]));
 });
 
 describe("pctText", () => {
@@ -105,5 +63,54 @@ describe("Inbox helpers", () => {
     expect(whyText(it0({ category_conf: 0.75 }))).toMatch(/probably right/i);
     expect(whyText(it0({ tags: { is_reimbursable: true } }))).toMatch(/work expense/i);
     expect(whyText(it0({}, { always_ask_merchant: true }))).toMatch(/always gets a quick check/i);
+  });
+});
+
+describe("Cash flow helpers", () => {
+  it("compares a month in progress with the same days of last month, and a past month with the whole previous one", () => {
+    expect(comparisonRange("2026-10", "2026-10-07")).toEqual({ start: "2026-09-01", end: "2026-09-07", label: "vs. Sep 1–7" });
+    expect(comparisonRange("2026-09", "2026-10-07")).toEqual({ start: "2026-08-01", end: "2026-08-31", label: "vs. August" });
+    expect(comparisonRange("2026-01", "2026-10-07").start).toBe("2025-12-01");
+  });
+  it("ranks categories on the chosen basis and leaves out unattributed money", () => {
+    const rows = spendRows(month("2026-10", { food: [500, 0, 500, 100], shop: [900, 0, 900, 0], "(unattributed)": [50, 0, 50, 0] }),
+                           month("2026-09", { food: [300, 0, 300, 0] }), "net_of_reimbursed");
+    expect(rows).toEqual([{ category: "shop", cents: 900, before: 0 }, { category: "food", cents: 400, before: 300 }]);
+  });
+  it("says where a budget stands in words", () => {
+    const r = (over: Partial<BudgetRow>): BudgetRow => ({ category: "food", budget: 70000, spent: 21500, remaining: 48500, pct: 30.7, projected: 60000, over: false, projected_over: false, ...over });
+    expect(budgetStatus(r({}), true)).toEqual({ text: "On pace · $485 left", tone: "pos" });
+    expect(budgetStatus(r({ projected: 111000, projected_over: true }), true)).toEqual({ text: "Heading $410 over", tone: "up" });
+    expect(budgetStatus(r({ spent: 73000, over: true }), true)).toEqual({ text: "$30 over", tone: "neg" });
+    expect(budgetStatus(r({ spent: 50000 }), false)).toEqual({ text: "$200 left over", tone: "pos" });
+    expect(budgetStatus(r({ budget: null }), true).text).toBe("No budget");
+    expect(budgetStatus(r({ budget: 240000, spent: 240000, projected: 1062857, projected_over: true }), true)).toEqual({ text: "Used in full", tone: "muted" });
+  });
+  it("averages whole months only", () => {
+    const row = (m: string, net: number): CashflowRow => ({ month: m, income: 800000, reimbursements: 0, spending: 800000 - net, net, unresolved_count: 0 });
+    expect(flowStats([row("2026-08", 300000), row("2026-09", -100000), row("2026-10", 50000)], "2026-10")).toEqual({ months: 2, average: 100000, rate: 13 });
+    expect(flowStats([row("2026-10", 50000)], "2026-10")).toEqual({ months: 0, average: null, rate: null });
+  });
+  it("adds and subtracts months across years", () => {
+    expect(shiftMonth("2026-01", -1)).toBe("2025-12");
+    expect(shiftMonth("2026-10", -5)).toBe("2026-05");
+    expect(monthEnd("2026-02")).toBe("2026-02-28");
+    expect(monthLabel("2026-10", new Date(2026, 9, 7))).toBe("October so far");
+    expect(monthLabel("2026-09", new Date(2026, 9, 7))).toBe("September 2026");
+  });
+});
+
+describe("Wealth helpers", () => {
+  it("keeps the last N months of points, or all of them", () => {
+    const pts = Array.from({ length: 20 }, (_, k) => ({ date: `d${k}`, total: k, complete: true, by_class: {} as never }));
+    expect(inRange(pts, 3).map((p) => p.date)).toEqual(["d16", "d17", "d18", "d19"]);
+    expect(inRange(pts, 0)).toHaveLength(20);
+  });
+  it("groups accounts into one connection per bank, plus the hand-entered ones", () => {
+    const a = (over: Partial<AccountRow>): AccountRow => ({ id: 1, name: "x", mask: null, class: "cash", manual: false, institution: "Chase", item_id: 1, status: "healthy",
+      last_synced_at: null, balance_cents: 0, as_of: null, stale: false, ...over });
+    const c = connections([a({}), a({ id: 2 }), a({ id: 3, item_id: 2, institution: "Amex", status: "login_required" }), a({ id: 4, manual: true, item_id: null, institution: "Manual" })]);
+    expect(c.linked).toEqual([{ institution: "Chase", status: "healthy", last: null, count: 2 }, { institution: "Amex", status: "login_required", last: null, count: 1 }]);
+    expect(c.manual.map((x) => x.id)).toEqual([4]);
   });
 });

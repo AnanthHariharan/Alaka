@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense } from "react";
-import { Link, NavLink, Route, Routes } from "react-router-dom";
+import { lazy, Suspense, type ReactNode } from "react";
+import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { api } from "./api";
 import { Loading } from "./components/ui";
 import Overview from "./pages/Overview";
@@ -8,56 +8,70 @@ import { timeAgo } from "./format";
 import type { Overview as OverviewData, ReviewCount } from "./types";
 
 // Each page loads on demand, so the charting library is only downloaded on pages that draw charts.
-const Spending = lazy(() => import("./pages/Spending"));
 const CashFlow = lazy(() => import("./pages/CashFlow"));
-const NetWorth = lazy(() => import("./pages/NetWorth"));
-const Budgets = lazy(() => import("./pages/Budgets"));
-const Subscriptions = lazy(() => import("./pages/Subscriptions"));
-const Accounts = lazy(() => import("./pages/Accounts"));
+const Wealth = lazy(() => import("./pages/Wealth"));
 const Review = lazy(() => import("./pages/Review"));
-const Accuracy = lazy(() => import("./pages/Accuracy"));
+const Settings = lazy(() => import("./pages/Accuracy"));
+
+const icon = (d: ReactNode) => <svg className="i" viewBox="0 0 24 24" aria-hidden="true">{d}</svg>;
+const ICONS = {
+  overview: icon(<><circle cx="12" cy="12" r="4" /><path d="M12 2.5v2.2M12 19.3v2.2M2.5 12h2.2M19.3 12h2.2M5.3 5.3l1.6 1.6M17.1 17.1l1.6 1.6M5.3 18.7l1.6-1.6M17.1 6.9l1.6-1.6" /></>),
+  cashflow: icon(<><rect x="3" y="6" width="18" height="12" rx="2" /><circle cx="12" cy="12" r="2.6" /><path d="M6.5 9.5v5M17.5 9.5v5" /></>),
+  wealth: icon(<path d="M3 19h18M5 19V10l7-5 7 5v9M9 19v-5h6v5" />),
+  inbox: icon(<><path d="M3 13l2.5-7.5A2 2 0 0 1 7.4 4h9.2a2 2 0 0 1 1.9 1.5L21 13v5a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M3 13h5l1.5 2.5h5L16 13h5" /></>),
+  settings: icon(<><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" /></>),
+};
 
 const NAV = [
-  { to: "/", label: "Overview", end: true },
-  { to: "/spending", label: "Spending" },
-  { to: "/cash-flow", label: "Cash flow" },
-  { to: "/net-worth", label: "Net worth" },
-  { to: "/budgets", label: "Budgets" },
-  { to: "/subscriptions", label: "Subscriptions" },
-  { to: "/accounts", label: "Accounts" },
-  { to: "/review", label: "Inbox", badge: true },
-  { to: "/accuracy", label: "Accuracy" },
+  { to: "/", label: "Overview", icon: ICONS.overview, end: true },
+  { to: "/cash-flow", label: "Cash flow", icon: ICONS.cashflow },
+  { to: "/wealth", label: "Wealth", icon: ICONS.wealth },
+  { to: "/review", label: "Inbox", icon: ICONS.inbox, badge: true },
 ];
+
+// Addresses from before the four-section layout keep working.
+const MOVED: Record<string, string> = {
+  "/spending": "/cash-flow", "/budgets": "/cash-flow/budgets", "/subscriptions": "/cash-flow/recurring",
+  "/net-worth": "/wealth", "/accounts": "/wealth", "/accuracy": "/settings", "/inbox": "/review",
+};
+function Moved({ to }: { to: string }) {
+  const { search } = useLocation();
+  return <Navigate to={{ pathname: to, search }} replace />;
+}
 
 export default function App() {
   const count = useQuery({ queryKey: ["review-count"], queryFn: () => api.get<ReviewCount>("/api/review/count") });
   const overview = useQuery({ queryKey: ["overview"], queryFn: () => api.get<OverviewData>("/api/insights/overview") });
   const sync = overview.data?.last_sync;
+  const waiting = count.data?.total ?? 0;
   return (
     <div className="layout">
+      <header className="mobile-head">
+        <Link to="/" className="brand" aria-label="alakā, overview">alakā</Link>
+        <NavLink to="/settings" className="settings-link" aria-label="Settings">{ICONS.settings}</NavLink>
+      </header>
       <nav className="nav" aria-label="Main">
         <Link to="/" className="brand" aria-label="alakā, overview">alakā</Link>
         {NAV.map((n) => (
-          <NavLink key={n.to} to={n.to} end={n.end}>
-            {n.label}
-            {n.badge && count.data && count.data.total > 0 ? <span className="badge" aria-label={`${count.data.total} waiting`}>{count.data.total}</span> : null}
+          <NavLink key={n.to} to={n.to} end={n.end} className="main-link">
+            {n.icon}<span className="label">{n.label}</span>
+            {n.badge && waiting > 0 ? <span className="badge" aria-label={`${waiting} waiting`}>{waiting}</span> : null}
           </NavLink>
         ))}
+        <div className="nav-spacer" />
+        <NavLink to="/settings" className="side-only">{ICONS.settings}<span className="label">Settings</span></NavLink>
         {sync ? <div className="nav-foot"><b>Updated {timeAgo(sync.finished_at)}</b>{sync.status === "ok" ? "Synced automatically each day" : "The last update didn't finish"}</div> : null}
       </nav>
       <main>
         <Suspense fallback={<Loading />}>
         <Routes>
           <Route path="/" element={<Overview />} />
-          <Route path="/spending" element={<Spending />} />
-          <Route path="/cash-flow" element={<CashFlow />} />
-          <Route path="/net-worth" element={<NetWorth />} />
-          <Route path="/budgets" element={<Budgets />} />
-          <Route path="/subscriptions" element={<Subscriptions />} />
-          <Route path="/accounts" element={<Accounts />} />
+          <Route path="/cash-flow/*" element={<CashFlow />} />
+          <Route path="/wealth" element={<Wealth />} />
           <Route path="/review" element={<Review />} />
-          <Route path="/accuracy" element={<Accuracy />} />
-          <Route path="*" element={<p>Page not found. <a href="/">Back to the overview</a></p>} />
+          <Route path="/settings" element={<Settings />} />
+          {Object.entries(MOVED).map(([from, to]) => <Route key={from} path={from} element={<Moved to={to} />} />)}
+          <Route path="*" element={<p>Page not found. <Link to="/">Back to the overview</Link></p>} />
         </Routes>
         </Suspense>
       </main>

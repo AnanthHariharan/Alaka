@@ -2,13 +2,12 @@ import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
+import { currentMonth } from "../format";
 import { mockApi, renderPage } from "../test/helpers";
 import type { ReviewItem } from "../types";
-import Accounts from "./Accounts";
-import Budgets from "./Budgets";
 import Overview from "./Overview";
 import Review from "./Review";
-import Spending from "./Spending";
+import Wealth from "./Wealth";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -121,94 +120,6 @@ describe("Review (Inbox)", () => {
   });
 });
 
-describe("Budgets", () => {
-  const status = { month: "2026-10", rows: [{ category: "housing", budget: 150000, spent: 100000, remaining: 50000, pct: 66.7, projected: 200000, over: false, projected_over: true }],
-    total_budget: 150000, spent_in_budgeted: 100000, spent_total: 110000, unattributed: 0, days_elapsed: 5, days_in_month: 31, unresolved: { count: 0, spending_cents: 0 } };
-  const routes = (put?: (c: unknown) => unknown) => ({
-    "GET /api/budgets/status": status, "GET /api/budgets": { housing: 150000 }, "GET /api/review/options": OPTIONS,
-    ...(put ? { "PUT /api/budgets/food_and_drink": put, "PUT /api/budgets/housing": put } : {}),
-  });
-
-  it("shows progress and an on-pace warning", async () => {
-    mockApi(routes());
-    renderPage(<Budgets />);
-    expect(await screen.findByText(/on pace for \$2,000\.00/)).toBeInTheDocument();
-    expect(screen.getByRole("progressbar", { name: "Housing budget used" })).toHaveAttribute("aria-valuenow", "67");
-    expect(screen.getByRole("progressbar", { name: "Total budget used" })).toBeInTheDocument();
-  });
-
-  it("saves only changed budgets, as dollar strings", async () => {
-    const calls = mockApi(routes(() => ({ housing: 150000 })));
-    renderPage(<Budgets />);
-    const food = await screen.findByLabelText("Food and drink");
-    await userEvent.type(food, "$650");
-    await userEvent.click(screen.getByRole("button", { name: /save budgets/i }));
-    await waitFor(() => expect(calls.filter((c) => c.method === "PUT")).toHaveLength(1));
-    expect(calls.find((c) => c.method === "PUT")).toMatchObject({ path: "/api/budgets/food_and_drink", body: { monthly: "650.00" } });
-  });
-
-  it("flags invalid amounts and sends nothing", async () => {
-    const calls = mockApi(routes(() => ({})));
-    renderPage(<Budgets />);
-    await userEvent.type(await screen.findByLabelText("Food and drink"), "twelve");
-    await userEvent.click(screen.getByRole("button", { name: /save budgets/i }));
-    expect(await screen.findByText(/enter a dollar amount/i)).toBeInTheDocument();
-    expect(calls.filter((c) => c.method === "PUT")).toHaveLength(0);
-  });
-
-  it("clearing a budget sends null to remove it", async () => {
-    const calls = mockApi(routes(() => ({})));
-    renderPage(<Budgets />);
-    const housing = await screen.findByLabelText("Housing");
-    await waitFor(() => expect(housing).toHaveValue("1500.00"));
-    await userEvent.clear(housing);
-    await userEvent.click(screen.getByRole("button", { name: /save budgets/i }));
-    await waitFor(() => expect(calls.find((c) => c.method === "PUT")).toBeTruthy());
-    expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ monthly: null });
-  });
-});
-
-describe("Accounts", () => {
-  const acct = (over = {}) => ({ id: 1, name: "Total Checking", mask: "8112", class: "cash", manual: false, institution: "Chase", item_id: 1, status: "healthy",
-    last_synced_at: "2026-10-05T08:59:40", balance_cents: 976975, as_of: "2026-10-05", stale: false, ...over });
-  const nw = (accounts: unknown[]) => ({ total: 0, by_class: {}, accounts, missing: [], stale_manual: [] });
-
-  it("offers Reconnect only for connections that need it", async () => {
-    mockApi({ "GET /api/insights/networth": nw([acct(), acct({ id: 2, item_id: 2, institution: "Schwab", status: "needs_relogin" })]), "GET /api/sync/runs": [] });
-    renderPage(<Accounts />);
-    await screen.findAllByText("Schwab");
-    expect(screen.getAllByRole("link", { name: "Reconnect" })).toHaveLength(1);       // only the broken connection
-  });
-
-  it("Sync now posts and reports the result; a conflict shows a readable message", async () => {
-    mockApi({ "GET /api/insights/networth": nw([acct()]), "GET /api/sync/runs": [], "POST /api/sync": { run_id: 3, status: "ok" } });
-    renderPage(<Accounts />);
-    await userEvent.click(await screen.findByRole("button", { name: /sync now/i }));
-    expect(await screen.findByText(/finished: ok/i)).toBeInTheDocument();
-    vi.unstubAllGlobals();
-    mockApi({ "GET /api/insights/networth": nw([acct()]), "GET /api/sync/runs": [], "POST /api/sync": { __status: 409, body: { detail: "a refresh is already running" } } });
-    renderPage(<Accounts />);
-    await userEvent.click((await screen.findAllByRole("button", { name: /sync now/i }))[0]!);
-    expect(await screen.findByRole("alert")).toHaveTextContent(/already running/i);
-  });
-
-  it("manual balance: rejects bad input locally, posts a clean dollar string otherwise", async () => {
-    const manual = acct({ id: 9, name: "Human Interest 401(k)", manual: true, item_id: null, institution: "Manual", status: "manual", class: "retirement", balance_cents: 2250623 });
-    const calls = mockApi({ "GET /api/insights/networth": nw([manual]), "GET /api/sync/runs": [], "POST /api/accounts/9/balance": { ok: true } });
-    renderPage(<Accounts />);
-    const amount = await screen.findByLabelText(/balance in dollars/i);
-    await userEvent.type(amount, "abc");
-    await userEvent.click(screen.getByRole("button", { name: /save balance/i }));
-    expect(await screen.findByText(/enter a dollar amount/i)).toBeInTheDocument();
-    expect(calls.filter((c) => c.method === "POST")).toHaveLength(0);
-    await userEvent.clear(amount);
-    await userEvent.type(amount, "$12,345.6");
-    await userEvent.click(screen.getByRole("button", { name: /save balance/i }));
-    await waitFor(() => expect(calls.find((c) => c.method === "POST")).toBeTruthy());
-    expect(calls.find((c) => c.method === "POST")?.body).toMatchObject({ balance: "12345.60" });
-  });
-});
-
 describe("Overview", () => {
   const overview = (over = {}) => ({
     as_of: "2026-10-05", net_worth: { total: 5569329, by_class: { cash: 976975, investment: 1275203, retirement: 3247042, hsa: 320051, credit: -249942 }, missing: [], stale_manual: [] },
@@ -257,29 +168,138 @@ describe("Overview", () => {
   });
 });
 
-describe("Spending", () => {
-  const month = (m: string) => ({ month: m, gross: 0, refunds: 0, net: 0, income: 0, reimbursements: 0, reimbursements_unallocated: 0, net_of_reimbursements: 0,
-    unresolved: { count: 0, spending_cents: 0 }, by_category: { housing: { gross: 274920, refunds: 0, net: 274920, reimbursed: 0, net_of_reimbursed: 274920 } } });
+const summary = (m: string, cats: Record<string, number>, over = {}) => ({ month: m, gross: 0, refunds: 4200, net: Object.values(cats).reduce((x, y) => x + y, 0), income: 0, reimbursements: 0,
+  reimbursements_unallocated: 0, net_of_reimbursements: Object.values(cats).reduce((x, y) => x + y, 0), unresolved: { count: 0, spending_cents: 0 },
+  by_category: Object.fromEntries(Object.entries(cats).map(([k, v]) => [k, { gross: v, refunds: 0, net: v, reimbursed: 0, net_of_reimbursed: v }])), ...over });
+const acct = (over = {}) => ({ id: 1, name: "Total Checking", mask: "8112", class: "cash", manual: false, institution: "Chase", item_id: 1, status: "healthy",
+  last_synced_at: "2026-10-05T08:59:40", balance_cents: 1843210, as_of: "2026-10-05", stale: false, ...over });
+const nwOf = (accounts: unknown[]) => ({ total: 0, by_class: {}, accounts, missing: [], stale_manual: [] });
 
-  it("clicking a category loads its transactions", async () => {
-    const calls = mockApi({
-      "GET /api/insights/networth": { total: 0, by_class: {}, accounts: [], missing: [], stale_manual: [] },
-      "GET /api/insights/spending": [month("2026-09"), month("2026-10")],
-      "GET /api/insights/transactions": [{ id: 1, date: "2026-10-02", merchant: "ENT OPJPM333 RENT", amount_cents: -274920, flow_type: "spending", category: "housing", account: "Total Checking", status: "auto", unusualness: 0.1 }],
-    });
-    renderPage(<Spending />);
-    await userEvent.click(await screen.findByRole("row", { name: /housing/i }));
-    expect(await screen.findByText("ENT OPJPM333 RENT")).toBeInTheDocument();
-    const drill = calls.find((c) => c.path === "/api/insights/transactions");
-    expect(drill).toBeTruthy();
+describe("Cash flow: Spending", () => {
+  const routes = (extra = {}) => ({
+    "GET /api/insights/networth": nwOf([acct()]), "GET /api/review/options": OPTIONS,
+    "GET /api/insights/spending": () => [summary(currentMonth(), { food_and_drink: 41200, housing: 240000 })],
+    "GET /api/insights/transactions": [{ id: 31, date: "2026-10-02", merchant: "Whole Foods", amount_cents: -21876, flow_type: "spending", category: "food_and_drink", account: "Freedom", status: "flagged", unusualness: 2.1 }],
+    ...extra,
+  });
+
+  it("ranks categories and opens one to show its transactions", async () => {
+    const calls = mockApi(routes());
+    renderPage(<App />, "/cash-flow");
+    const food = await screen.findByRole("button", { name: /food and drink/i });
+    expect(food).toHaveTextContent("$412");
+    await userEvent.click(food);
+    expect(await screen.findByText("Whole Foods")).toBeInTheDocument();
+    expect(screen.getByText(/still being sorted/i)).toBeInTheDocument();
+    expect(calls.find((c) => c.path === "/api/insights/transactions")).toBeTruthy();
+  });
+
+  it("moving a transaction to another category sends a correction that keeps its tags", async () => {
+    const calls = mockApi(routes({ "POST /api/review/31/correct": { ok: true, rule_created: null, remaining: 0 } }));
+    renderPage(<App />, "/cash-flow");
+    await userEvent.click(await screen.findByRole("button", { name: /food and drink/i }));
+    await userEvent.selectOptions(await screen.findByLabelText("Category for Whole Foods"), "housing");
+    await waitFor(() => expect(calls.find((c) => c.path === "/api/review/31/correct")).toBeTruthy());
+    expect(calls.find((c) => c.path === "/api/review/31/correct")?.body).toEqual({ flow_type: "spending", category: "housing", always: false, tags: null });
+    expect(await screen.findByRole("status")).toHaveTextContent(/moved to housing/i);
+  });
+});
+
+describe("Cash flow: Budgets", () => {
+  const status = { month: currentMonth(), total_budget: 310000, spent_in_budgeted: 261500, spent_total: 300000, unattributed: 0, days_elapsed: 7, days_in_month: 31,
+    unresolved: { count: 0, spending_cents: 0 }, rows: [
+      { category: "housing", budget: 240000, spent: 240000, remaining: 0, pct: 100, projected: 240000, over: false, projected_over: false },
+      { category: "food_and_drink", budget: 70000, spent: 21500, remaining: 48500, pct: 30.7, projected: 111000, over: false, projected_over: true },
+      { category: "shopping", budget: null, spent: 35600, remaining: null, pct: null, projected: 150000, over: false, projected_over: false }] };
+
+  it("says where each budget stands and lists spending without one", async () => {
+    mockApi({ "GET /api/budgets/status": status });
+    renderPage(<App />, "/cash-flow/budgets");
+    expect(await screen.findByText("Heading $410 over")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar", { name: "Food and drink budget used" })).toHaveAttribute("aria-valuenow", "31");
+    expect(screen.getByRole("button", { name: "Add budget" })).toBeInTheDocument();
+  });
+
+  it("edits a budget in place", async () => {
+    const calls = mockApi({ "GET /api/budgets/status": status, "PUT /api/budgets/food_and_drink": { food_and_drink: 75000 } });
+    renderPage(<App />, "/cash-flow/budgets");
+    await userEvent.click(await screen.findByRole("button", { name: /change the food and drink budget/i }));
+    const input = screen.getByLabelText("Monthly budget for Food and drink");
+    await userEvent.clear(input);
+    await userEvent.type(input, "twelve{Enter}");
+    expect(await screen.findByText(/enter an amount/i)).toBeInTheDocument();
+    await userEvent.clear(input);
+    await userEvent.type(input, "750{Enter}");
+    await waitFor(() => expect(calls.find((c) => c.method === "PUT")?.body).toEqual({ monthly: "750.00" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(/food and drink budget set to \$750 a month/i);
+  });
+});
+
+describe("Cash flow: In and out, Recurring", () => {
+  it("shows what was kept and the average over whole months", async () => {
+    const row = (m: string, net: number) => ({ month: m, income: 800000, reimbursements: 0, spending: 800000 - net, net, unresolved_count: 0 });
+    mockApi({ "GET /api/insights/cashflow": [row("2026-08", 300000), row("2026-09", -100000), row(currentMonth(), 66000)] });
+    renderPage(<App />, "/cash-flow/in-and-out");
+    expect(await screen.findByText("Average month")).toBeInTheDocument();
+    expect(screen.getByText("Over the last 2 full months")).toBeInTheDocument();
+    expect(screen.getAllByText("+$660").length).toBeGreaterThan(0);
+  });
+
+  it("lists next charges, marks unconfirmed ones and separates stopped ones", async () => {
+    const sub = (over = {}) => ({ merchant: "Spotify", cadence: "monthly", charges: 14, last_amount_cents: 1199, monthly_cents: 1199, yearly_cents: 14388, first_charge: "2025-08-02",
+      last_charge: "2026-10-02", next_expected: "2026-11-02", active: true, jev_confirmed: true, category: "subscriptions_and_software", account: "Freedom", ...over });
+    mockApi({ "GET /api/insights/subscriptions": { active_monthly_cents: 9548, active_yearly_cents: 114576, subscriptions: [
+      sub(), sub({ merchant: "Equinox", jev_confirmed: false, last_amount_cents: 8349, yearly_cents: 100188 }), sub({ merchant: "The Atlantic", active: false, last_charge: "2025-06-20" })] } });
+    renderPage(<App />, "/cash-flow/recurring");
+    expect(await screen.findByText("Probably recurring")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Stopped" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Month" })).not.toBeInTheDocument();
+  });
+});
+
+describe("Wealth", () => {
+  const accounts = [acct(), acct({ id: 2, name: "Gold Card", mask: "1009", class: "credit", institution: "American Express", item_id: 2, status: "login_required", balance_cents: -84522 }),
+    acct({ id: 9, name: "Human Interest 401(k)", mask: null, class: "retirement", manual: true, institution: "Manual", item_id: null, status: "manual", balance_cents: 2250623, as_of: "2026-08-14", stale: true })];
+  const routes = (extra = {}) => ({ "GET /api/insights/networth": { ...nwOf(accounts), total: 3999311 }, "GET /api/insights/networth/series": [], "GET /api/sync/runs": [], ...extra });
+
+  it("splits what you own from what you owe and flags a broken connection", async () => {
+    mockApi(routes());
+    renderPage(<Wealth />);
+    expect(await screen.findByRole("region", { name: "What you own" })).toHaveTextContent("$40,938.33");
+    expect(screen.getByRole("region", { name: "What you owe" })).toHaveTextContent("$845.22");
+    expect(screen.getByRole("alert")).toHaveTextContent(/sign-in expired/i);
+  });
+
+  it("updates a hand-entered balance in place", async () => {
+    const calls = mockApi(routes({ "POST /api/accounts/9/balance": { ok: true } }));
+    renderPage(<Wealth />);
+    await userEvent.click(await screen.findByRole("button", { name: "Update" }));
+    await userEvent.type(screen.getByPlaceholderText("12,345.67"), "22,980{Enter}");
+    await waitFor(() => expect(calls.find((c) => c.path === "/api/accounts/9/balance")).toBeTruthy());
+    expect((calls.find((c) => c.path === "/api/accounts/9/balance")?.body as { balance: string }).balance).toBe("22980.00");
+  });
+
+  it("explains when an update is already running", async () => {
+    mockApi(routes({ "POST /api/sync": { __status: 409, body: { detail: "a refresh is already running" } } }));
+    renderPage(<Wealth />);
+    await userEvent.click(await screen.findByRole("button", { name: /sync now/i }));
+    expect(await screen.findByText(/already running/i)).toBeInTheDocument();
   });
 });
 
 describe("App shell", () => {
-  it("shows the waiting-for-review count beside Review", async () => {
+  it("has four sections plus Settings, with the Inbox count", async () => {
     mockApi({ "GET /api/review/count": { needs_review: 2, flagged: 1, total: 3 }, "GET /api/insights/overview": { __status: 500, body: {} } });
     renderPage(<App />);
     expect(await screen.findByLabelText("3 waiting")).toBeInTheDocument();
-    expect(screen.getAllByRole("link").map((l) => l.textContent)).toEqual(expect.arrayContaining(["Overview", "Spending", "Cash flow", "Net worth", "Budgets", "Subscriptions", "Accounts", "Accuracy"]));
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(within(nav).getAllByRole("link").map((l) => l.textContent?.replace(/\d+$/, ""))).toEqual(["alakā", "Overview", "Cash flow", "Wealth", "Inbox", "Settings"]);
+  });
+
+  it("sends old addresses to their new home", async () => {
+    mockApi({ "GET /api/budgets/status": { __status: 500, body: {} } });
+    renderPage(<App />, "/budgets");
+    expect(await screen.findByRole("heading", { name: "Cash flow" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Budgets" })).toHaveClass("active");
   });
 });

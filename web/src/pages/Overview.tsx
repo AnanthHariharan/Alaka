@@ -111,7 +111,7 @@ function Body({ o }: { o: OverviewData }) {
               <>
                 <div className="k">Spent this month</div>
                 <div className="v amt">{formatWhole(m.net)}</div>
-                <p>No budgets set yet. <Link to="/budgets">Add budgets</Link> to see your pace through the month.</p>
+                <p>No budgets set yet. <Link to="/cash-flow/budgets">Add budgets</Link> to see your pace through the month.</p>
               </>
             )}
           </div>
@@ -132,7 +132,7 @@ function Body({ o }: { o: OverviewData }) {
                 const flag = unusual.data?.find((u) => u.category === r.category);
                 return (
                   <li key={r.category}>
-                    <Link to="/spending">
+                    <Link to="/cash-flow">
                       <span className="name">{label(r.category)}</span>
                       <span className="bar-mini"><i style={{ width: `${(r.cents / (rows[0]?.cents || 1)) * 100}%` }} /></span>
                       <span className="amt-col"><b className="amt">{formatWhole(r.cents)}</b><Change cents={r.change} /></span>
@@ -212,22 +212,22 @@ function NeedsYou({ o, accounts }: { o: OverviewData; accounts: NetWorth["accoun
   }
   if (o.last_sync && o.last_sync.status !== "ok" && o.last_sync.status !== "running") {
     needs.push({ key: "sync", tone: "attn", title: "The last update didn't finish", detail: `Tried ${timeAgo(o.last_sync.finished_at)}.`,
-      action: <Link className="btn small secondary" to="/accounts">See accounts</Link> });
+      action: <Link className="btn small secondary" to="/wealth">See accounts</Link> });
   }
   const stale = (accounts ?? []).filter((a) => a.manual && a.stale);
   const staleNames = new Set(stale.map((a) => a.name));
   for (const a of stale) {
     const weeks = a.as_of ? Math.round(daysBetween(a.as_of, o.as_of) / 7) : null;
     needs.push({ key: `stale-${a.id}`, tone: "later", title: weeks ? `Your ${a.name} balance is ${weeks} weeks old` : `Your ${a.name} balance needs updating`,
-      detail: a.as_of ? `Last entered ${formatDay(a.as_of)}` : "No balance entered yet", action: <Link className="btn small secondary" to="/accounts">Update</Link> });
+      detail: a.as_of ? `Last entered ${formatDay(a.as_of)}` : "No balance entered yet", action: <Link className="btn small secondary" to="/wealth">Update</Link> });
   }
   for (const name of o.net_worth.stale_manual.filter((n) => !staleNames.has(n))) {
     needs.push({ key: `stale-${name}`, tone: "later", title: `Your ${name} balance needs updating`, detail: "It's more than a month old.",
-      action: <Link className="btn small secondary" to="/accounts">Update</Link> });
+      action: <Link className="btn small secondary" to="/wealth">Update</Link> });
   }
   for (const name of o.net_worth.missing) {
     needs.push({ key: `missing-${name}`, tone: "later", title: `No balance yet for ${name}`, detail: "It isn't counted in your net worth.",
-      action: <Link className="btn small secondary" to="/accounts">Add</Link> });
+      action: <Link className="btn small secondary" to="/wealth">Add</Link> });
   }
   return (
     <>
