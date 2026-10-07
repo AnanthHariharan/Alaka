@@ -6,21 +6,23 @@
 <title>alakā · Connect accounts</title>
 <style>
   /* Mirrors the app's theme (web/src/styles.css). Fonts are self-hosted: the CSP allows only 'self'. */
-  @font-face { font-family: "Gloock"; font-style: normal; font-weight: 400; font-display: swap;
-    src: url(/static/fonts/gloock-latin-400-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2212; }
-  @font-face { font-family: "Gloock"; font-style: normal; font-weight: 400; font-display: swap;
-    src: url(/static/fonts/gloock-latin-ext-400-normal.woff2) format("woff2"); unicode-range: U+0100-02BA, U+1E00-1E9F; }
-  @font-face { font-family: "Schibsted Grotesk"; font-style: normal; font-weight: 400 900; font-display: swap;
-    src: url(/static/fonts/schibsted-grotesk-latin-wght-normal.woff2) format("woff2"); }
+  @font-face { font-family: "Martel"; font-style: normal; font-weight: 800; font-display: swap;
+    src: url(/static/fonts/martel-latin-800-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2212; }
+  @font-face { font-family: "Martel"; font-style: normal; font-weight: 800; font-display: swap;
+    src: url(/static/fonts/martel-latin-ext-800-normal.woff2) format("woff2"); unicode-range: U+0100-02BA, U+1E00-1E9F; }
+  @font-face { font-family: "Martel"; font-style: normal; font-weight: 700; font-display: swap;
+    src: url(/static/fonts/martel-latin-700-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2212; }
+  @font-face { font-family: "Anek Latin"; font-style: normal; font-weight: 100 800; font-display: swap;
+    src: url(/static/fonts/anek-latin-latin-wght-normal.woff2) format("woff2"); }
   :root { --bg:#f4eddf; --fg:#1e2723; --muted:#6b6250; --card:#fbf8f1; --line:#e2d7c1; --rule:#c9b995; --accent:#0b5d47; --accent-hover:#084a38; --accent-fg:#f8f3e7; --gold:#b08d57; --focus:#93713c; --bad:#a13d2d;
-    --display:"Gloock", Didot, serif; --sans:"Schibsted Grotesk", system-ui, sans-serif; }
+    --display:"Martel", Georgia, serif; --sans:"Anek Latin", system-ui, sans-serif; }
   @media (prefers-color-scheme: dark) { :root { --bg:#0f1814; --fg:#ece4d2; --muted:#a39b87; --card:#15211c; --line:#233129; --rule:#364a40; --accent:#3fae84; --accent-hover:#55c196; --accent-fg:#06120d; --gold:#c9a86a; --focus:#d4b26f; --bad:#e07c68; } }
   * { box-sizing:border-box; }
-  body { font:400 15px/1.55 var(--sans); background:var(--bg); color:var(--fg); max-width:760px; margin:0 auto; padding:40px 16px 64px; -webkit-font-smoothing:antialiased; font-synthesis:none; }
-  .brand { display:inline-block; font:400 2.1rem/1 var(--display); color:var(--accent); text-decoration:none; padding-bottom:12px; margin-bottom:28px; border-bottom:1px solid var(--gold); }
-  h1 { font:400 2.5rem/1.05 var(--display); letter-spacing:-.015em; margin:0; padding-bottom:14px; border-bottom:3px double var(--rule); }
+  body { font:400 15.5px/1.55 var(--sans); background:var(--bg); color:var(--fg); max-width:760px; margin:0 auto; padding:40px 16px 64px; -webkit-font-smoothing:antialiased; font-synthesis:none; }
+  .brand { display:inline-block; font:800 1.9rem/1.1 var(--display); letter-spacing:-.02em; color:var(--accent); text-decoration:none; padding-bottom:12px; margin-bottom:28px; border-bottom:1px solid var(--gold); }
+  h1 { font:800 2.2rem/1.15 var(--display); letter-spacing:-.02em; margin:0; padding-bottom:14px; border-bottom:3px double var(--rule); }
   h1 + p { margin-top:14px; }
-  h2 { font:400 1.45rem/1.2 var(--display); margin:36px 0 12px; }
+  h2 { font:700 1.3rem/1.3 var(--display); letter-spacing:-.01em; margin:36px 0 12px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:4px; padding:14px 18px; margin:10px 0; }
   .card > div > b:first-child { font-weight:600; }
   .row { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }

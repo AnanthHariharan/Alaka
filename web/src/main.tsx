@@ -4,8 +4,9 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import { ApiError } from "./api";
 import App from "./App";
-import "@fontsource/gloock/400.css";
-import "@fontsource-variable/schibsted-grotesk";
+import "@fontsource/martel/700.css";
+import "@fontsource/martel/800.css";
+import "@fontsource-variable/anek-latin";
 import "./styles.css";
 
 const queryClient = new QueryClient({
