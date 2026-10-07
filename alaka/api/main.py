@@ -13,7 +13,7 @@ WEB_DIST = ROOT / "web" / "dist"  # `npm run build` in web/
 def create_app(cfg: Config | None = None, web_dist: Path | None = None) -> FastAPI:
     cfg = cfg or load_config()
     prod = cfg.is_production
-    app = FastAPI(title="Alaka", docs_url=None if prod else "/docs", redoc_url=None, openapi_url=None if prod else "/openapi.json")
+    app = FastAPI(title="alakā", docs_url=None if prod else "/docs", redoc_url=None, openapi_url=None if prod else "/openapi.json")
     # Added innermost-first: origin check, then rate limit, then headers (so even 403/429 responses carry the headers).
     app.add_middleware(security.OriginCheckMiddleware, cfg=cfg)
     app.add_middleware(security.RateLimitMiddleware, cfg=cfg)

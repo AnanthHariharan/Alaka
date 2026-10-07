@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense } from "react";
-import { NavLink, Route, Routes } from "react-router-dom";
+import { Link, NavLink, Route, Routes } from "react-router-dom";
 import { api } from "./api";
 import { Loading } from "./components/ui";
 import Overview from "./pages/Overview";
@@ -28,18 +28,22 @@ const NAV = [
   { to: "/accuracy", label: "Accuracy" },
 ];
 
+// The day, written out as a ledger would date its page.
+const today = () => new Date().toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+
 export default function App() {
   const count = useQuery({ queryKey: ["review-count"], queryFn: () => api.get<ReviewCount>("/api/review/count") });
   return (
     <div className="layout">
       <nav className="nav" aria-label="Main">
-        <div className="brand">Alaka</div>
+        <Link to="/" className="brand" aria-label="alakā, overview">alakā</Link>
         {NAV.map((n) => (
           <NavLink key={n.to} to={n.to} end={n.end}>
             {n.label}
             {n.badge && count.data && count.data.total > 0 ? <span className="badge" aria-label={`${count.data.total} waiting`}>{count.data.total}</span> : null}
           </NavLink>
         ))}
+        <div className="nav-foot">{today()}</div>
       </nav>
       <main>
         <Suspense fallback={<Loading />}>

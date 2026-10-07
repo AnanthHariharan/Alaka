@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "../api";
 import { Async, PageHeader, Table } from "../components/ui";
+import { CHART, SERIES } from "../palette";
 import type { Acc, Accuracy as Data } from "../types";
 
 const WHO = ["all", "ananth", "assistant"] as const;
@@ -49,11 +50,11 @@ export default function Accuracy() {
             <div className="card chartbox short">
               <ResponsiveContainer>
                 <BarChart data={d.handling_over_time}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
-                  <XAxis dataKey="month" stroke="var(--muted)" fontSize={12} /><YAxis stroke="var(--muted)" fontSize={12} allowDecimals={false} />
-                  <Tooltip contentStyle={{ background: "var(--panel)", border: "1px solid var(--line)" }} /><Legend />
-                  <Bar isAnimationActive={false} dataKey="rule" stackId="h" fill="#59a14f" /><Bar isAnimationActive={false} dataKey="jev" stackId="h" fill="#4e79a7" />
-                  <Bar isAnimationActive={false} dataKey="ananth" stackId="h" fill="#f28e2b" /><Bar isAnimationActive={false} dataKey="assistant" stackId="h" fill="#b07aa1" />
+                  <CartesianGrid {...CHART.grid} />
+                  <XAxis dataKey="month" {...CHART.axis} /><YAxis {...CHART.yAxis} width={40} allowDecimals={false} />
+                  <Tooltip {...CHART.tooltip} /><Legend {...CHART.legend} />
+                  <Bar isAnimationActive={false} dataKey="rule" stackId="h" fill={SERIES.rule} maxBarSize={44} /><Bar isAnimationActive={false} dataKey="jev" stackId="h" fill={SERIES.jev} maxBarSize={44} />
+                  <Bar isAnimationActive={false} dataKey="ananth" stackId="h" fill={SERIES.ananth} maxBarSize={44} /><Bar isAnimationActive={false} dataKey="assistant" stackId="h" fill={SERIES.assistant} maxBarSize={44} />
                 </BarChart>
               </ResponsiveContainer>
             </div>

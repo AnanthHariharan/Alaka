@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "../api";
-import { Alert, Async, Metric, PageHeader, Table } from "../components/ui";
+import { Alert, Async, Metric, PageHeader, Pill, Table } from "../components/ui";
 import { formatCents } from "../format";
-import { CLASS_COLORS } from "../palette";
+import { CHART, CLASS_COLORS, dollars } from "../palette";
 import type { AccountClass, NetWorth as NetWorthData, NetWorthPoint } from "../types";
 
 const LABEL: Record<AccountClass, string> = { cash: "Cash", investment: "Investments", retirement: "Retirement", hsa: "HSA", credit: "Credit card debt" };
@@ -39,12 +39,12 @@ export default function NetWorth() {
                   <div className="card chartbox">
                     <ResponsiveContainer>
                       <LineChart data={seriesRows(pts)}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
-                        <XAxis dataKey="date" stroke="var(--muted)" fontSize={12} />
-                        <YAxis stroke="var(--muted)" fontSize={12} tickFormatter={(v: number) => `$${v.toLocaleString()}`} />
-                        <Tooltip formatter={(v) => formatCents(Math.round(Number(v) * 100))} contentStyle={{ background: "var(--panel)", border: "1px solid var(--line)" }} />
-                        <Legend />
-                        {CLASSES.map((c) => <Line isAnimationActive={false} key={c} type="monotone" dataKey={c} name={LABEL[c]} stroke={CLASS_COLORS[c]} dot={{ r: 3 }} connectNulls={false} strokeWidth={2} />)}
+                        <CartesianGrid {...CHART.grid} />
+                        <XAxis dataKey="date" {...CHART.axis} minTickGap={24} />
+                        <YAxis {...CHART.yAxis} tickFormatter={dollars} />
+                        <Tooltip formatter={(v) => formatCents(Math.round(Number(v) * 100))} {...CHART.tooltip} cursor={{ stroke: "var(--rule)" }} />
+                        <Legend {...CHART.legend} />
+                        {CLASSES.map((c) => <Line isAnimationActive={false} key={c} type="monotone" dataKey={c} name={LABEL[c]} stroke={CLASS_COLORS[c]} dot={false} activeDot={{ r: 4, strokeWidth: 0 }} connectNulls={false} strokeWidth={2} />)}
                       </LineChart>
                     </ResponsiveContainer>
                   </div>
@@ -58,7 +58,7 @@ export default function NetWorth() {
               <tbody>
                 {nw.accounts.map((a) => (
                   <tr key={a.id}><td>{a.institution}</td><td>{a.name}{a.mask ? ` ··${a.mask}` : ""}</td><td>{LABEL[a.class]}</td>
-                    <td className="num">{formatCents(a.balance_cents)}</td><td>{a.as_of ?? "–"}</td><td>{a.stale ? "⚠️ stale" : ""}</td></tr>
+                    <td className="num">{formatCents(a.balance_cents)}</td><td>{a.as_of ?? "–"}</td><td>{a.stale ? <Pill kind="warn">stale</Pill> : null}</td></tr>
                 ))}
               </tbody>
             </Table>

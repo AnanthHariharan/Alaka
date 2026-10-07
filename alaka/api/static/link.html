@@ -3,21 +3,39 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Alaka · Connect accounts</title>
+<title>alakā · Connect accounts</title>
 <style>
-  :root { --bg:#fafaf9; --fg:#1c1917; --muted:#78716c; --card:#fff; --line:#e7e5e4; --accent:#0f766e; --bad:#b91c1c; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#0c0a09; --fg:#f5f5f4; --muted:#a8a29e; --card:#1c1917; --line:#292524; --accent:#2dd4bf; --bad:#f87171; } }
-  body { font:15px/1.5 system-ui,sans-serif; background:var(--bg); color:var(--fg); max-width:760px; margin:2rem auto; padding:0 16px; }
-  h1 { font-size:1.4rem; } h2 { font-size:1rem; margin-top:2rem; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 16px; margin:8px 0; }
+  /* Mirrors the app's theme (web/src/styles.css). Fonts are self-hosted: the CSP allows only 'self'. */
+  @font-face { font-family: "Gloock"; font-style: normal; font-weight: 400; font-display: swap;
+    src: url(/static/fonts/gloock-latin-400-normal.woff2) format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+2000-206F, U+2212; }
+  @font-face { font-family: "Gloock"; font-style: normal; font-weight: 400; font-display: swap;
+    src: url(/static/fonts/gloock-latin-ext-400-normal.woff2) format("woff2"); unicode-range: U+0100-02BA, U+1E00-1E9F; }
+  @font-face { font-family: "Schibsted Grotesk"; font-style: normal; font-weight: 400 900; font-display: swap;
+    src: url(/static/fonts/schibsted-grotesk-latin-wght-normal.woff2) format("woff2"); }
+  :root { --bg:#f4eddf; --fg:#1e2723; --muted:#6b6250; --card:#fbf8f1; --line:#e2d7c1; --rule:#c9b995; --accent:#0b5d47; --accent-hover:#084a38; --accent-fg:#f8f3e7; --gold:#b08d57; --focus:#93713c; --bad:#a13d2d;
+    --display:"Gloock", Didot, serif; --sans:"Schibsted Grotesk", system-ui, sans-serif; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0f1814; --fg:#ece4d2; --muted:#a39b87; --card:#15211c; --line:#233129; --rule:#364a40; --accent:#3fae84; --accent-hover:#55c196; --accent-fg:#06120d; --gold:#c9a86a; --focus:#d4b26f; --bad:#e07c68; } }
+  * { box-sizing:border-box; }
+  body { font:400 15px/1.55 var(--sans); background:var(--bg); color:var(--fg); max-width:760px; margin:0 auto; padding:40px 16px 64px; -webkit-font-smoothing:antialiased; font-synthesis:none; }
+  .brand { display:inline-block; font:400 2.1rem/1 var(--display); color:var(--accent); text-decoration:none; padding-bottom:12px; margin-bottom:28px; border-bottom:1px solid var(--gold); }
+  h1 { font:400 2.5rem/1.05 var(--display); letter-spacing:-.015em; margin:0; padding-bottom:14px; border-bottom:3px double var(--rule); }
+  h1 + p { margin-top:14px; }
+  h2 { font:400 1.45rem/1.2 var(--display); margin:36px 0 12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:4px; padding:14px 18px; margin:10px 0; }
+  .card > div > b:first-child { font-weight:600; }
   .row { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
-  button { font:inherit; background:var(--accent); color:#fff; border:0; border-radius:8px; padding:8px 14px; cursor:pointer; }
-  button.secondary { background:transparent; color:var(--fg); border:1px solid var(--line); }
+  button { font:500 .9rem/1.2 var(--sans); background:var(--accent); color:var(--accent-fg); border:1px solid var(--accent); border-radius:4px; padding:8px 16px; cursor:pointer; }
+  button:hover { background:var(--accent-hover); border-color:var(--accent-hover); }
+  button.secondary { background:transparent; color:var(--fg); border-color:var(--rule); }
+  button.secondary:hover { border-color:var(--accent); color:var(--accent); }
+  button:disabled { opacity:.5; cursor:not-allowed; }
+  :focus-visible { outline:2px solid var(--focus); outline-offset:2px; }
   .muted { color:var(--muted); font-size:.9rem; } .bad { color:var(--bad); }
   #msg { min-height:1.5rem; margin-top:1rem; }
 </style>
 </head>
 <body>
+<a class="brand" href="/">alakā</a>
 <h1>Connect accounts</h1>
 <p class="muted">Each institution is linked once. Already-connected institutions are blocked before you enter credentials.</p>
 

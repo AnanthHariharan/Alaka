@@ -56,7 +56,7 @@ export default function Accounts() {
                 <tbody>
                   {d.accounts.map((a) => (
                     <tr key={a.id}><td>{a.institution}</td><td>{a.name}{a.mask ? ` ··${a.mask}` : ""}</td><td>{LABEL[a.class]}</td>
-                      <td className="num">{formatCents(a.balance_cents)}</td><td>{a.as_of ?? "–"}</td><td>{a.manual ? "✎ manual" : ""}{a.stale ? " ⚠️" : ""}</td></tr>
+                      <td className="num">{formatCents(a.balance_cents)}</td><td>{a.as_of ?? "–"}</td><td>{a.manual ? <Pill>manual</Pill> : null}{a.stale ? <> <Pill kind="warn">stale</Pill></> : null}</td></tr>
                   ))}
                 </tbody>
               </Table>

@@ -4,7 +4,7 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { api } from "../api";
 import { Alert, Async, PageHeader, Table } from "../components/ui";
 import { formatCents, titleCase } from "../format";
-import { categoryColor } from "../palette";
+import { CHART, categoryColor, dollars } from "../palette";
 import type { DrillTx, MonthSummary, NetWorth } from "../types";
 
 type Basis = "gross" | "net" | "net_of_reimbursed";
@@ -75,12 +75,12 @@ export default function Spending() {
               <div className="card chartbox">
                 <ResponsiveContainer>
                   <BarChart data={rows}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
-                    <XAxis dataKey="month" stroke="var(--muted)" fontSize={12} />
-                    <YAxis stroke="var(--muted)" fontSize={12} tickFormatter={(v: number) => `$${v.toLocaleString()}`} />
-                    <Tooltip formatter={(v) => formatCents(Math.round(Number(v) * 100))} contentStyle={{ background: "var(--panel)", border: "1px solid var(--line)" }} />
-                    <Legend wrapperStyle={{ fontSize: 12 }} />
-                    {categories.map((c) => <Bar isAnimationActive={false} key={c} dataKey={c} name={titleCase(c)} stackId="s" fill={categoryColor(c)} />)}
+                    <CartesianGrid {...CHART.grid} />
+                    <XAxis dataKey="month" {...CHART.axis} />
+                    <YAxis {...CHART.yAxis} tickFormatter={dollars} />
+                    <Tooltip formatter={(v) => formatCents(Math.round(Number(v) * 100))} {...CHART.tooltip} />
+                    <Legend {...CHART.legend} />
+                    {categories.map((c) => <Bar isAnimationActive={false} key={c} dataKey={c} name={titleCase(c)} stackId="s" fill={categoryColor(c)} maxBarSize={44} />)}
                   </BarChart>
                 </ResponsiveContainer>
               </div>

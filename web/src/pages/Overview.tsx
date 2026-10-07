@@ -41,7 +41,7 @@ function Body({ o }: { o: OverviewData }) {
               <strong>Budget</strong>
               <span className="muted small">{formatCents(b.spent_in_budgeted)} of {formatCents(b.total_budget)} ({pct.toFixed(0)}%) · {pace.toFixed(0)}% of the month gone</span>
             </div>
-            <div style={{ marginTop: 8 }}><Bar label="Budget used this month" pct={pct} tone={pct > 100 ? "bad" : pct > pace + 10 ? "warn" : undefined} /></div>
+            <div style={{ marginTop: 8 }}><Bar label="Budget used this month" pct={pct} tone={pct > 100 ? "bad" : pct > pace + 10 ? "warn" : undefined} pace={pace} /></div>
           </>
         ) : (
           <span className="muted">No budgets set yet. <Link to="/budgets">Add them on the Budgets page.</Link></span>

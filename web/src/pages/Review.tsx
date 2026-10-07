@@ -25,7 +25,7 @@ export default function Review() {
         {audit ? <label>Sample size <input type="number" min={5} max={50} value={auditN} onChange={(e) => setAuditN(Math.max(5, Math.min(50, Number(e.target.value) || 10)))} style={{ width: 70 }} /></label> : null}
       </div>
       <Async q={items}>
-        {(list) => list.length === 0 ? <Alert kind="good">Nothing waiting. 🎉</Alert> : (
+        {(list) => list.length === 0 ? <Alert kind="good">Nothing waiting. Every entry is settled.</Alert> : (
           <div className="stack">{list.map((it) => <Item key={it.id} item={it} options={options.data} />)}</div>
         )}
       </Async>
@@ -66,7 +66,7 @@ function Item({ item, options }: { item: ReviewItem; options: ReviewOptions | un
       </div>
       {s.reason ? <div className="muted small">Why it's here: {s.reason}</div> : null}
       <div className="row">
-        <button onClick={() => accept.mutate()} disabled={busy}>✓ Accept</button>
+        <button onClick={() => accept.mutate()} disabled={busy}>Accept</button>
         <button className="secondary" onClick={() => setEditing(!editing)} aria-expanded={editing}>Correct</button>
       </div>
       {editing && options ? (

@@ -34,11 +34,13 @@ export function Pill({ kind, children }: { kind?: "good" | "bad" | "warn"; child
   return <span className={`pill ${kind ?? ""}`}>{children}</span>;
 }
 
-export function Bar({ pct, tone, label }: { pct: number; tone?: "warn" | "bad"; label?: string }) {
+/** `pace` (0–100) draws a hairline where spending would sit if it kept step with the calendar. */
+export function Bar({ pct, tone, label, pace }: { pct: number; tone?: "warn" | "bad"; label?: string; pace?: number }) {
   const w = Math.max(0, Math.min(100, pct));
   return (
     <div className={`bar ${tone ?? ""}`} role="progressbar" aria-label={label} aria-valuenow={Math.round(w)} aria-valuemin={0} aria-valuemax={100}>
-      <div style={{ width: `${w}%` }} />
+      <div className="fill" style={{ width: `${w}%` }} />
+      {pace !== undefined ? <span className="pace" style={{ left: `${Math.max(0, Math.min(100, pace))}%` }} title="Where you'd be at an even pace" /> : null}
     </div>
   );
 }
