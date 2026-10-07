@@ -29,7 +29,10 @@ export default function Accuracy() {
   const q = useQuery({ queryKey: ["accuracy", who], queryFn: () => api.get<Data>("/api/accuracy", { labeled_by: who === "all" ? undefined : who }) });
   return (
     <>
-      <PageHeader title="Accuracy" />
+      <div className="page-top"><span className="eyebrow">Settings</span></div>
+      <PageHeader title="Settings" />
+      <h2>Sorting accuracy</h2>
+      <p className="muted small">How often automatic sorting matched the answers you confirmed. It helps decide how much still needs a look in the Inbox.</p>
       <div className="row" role="radiogroup" aria-label="Labels from">
         {WHO.map((w) => <label key={w} className={`chip ${who === w ? "on" : ""}`}><input type="radio" checked={who === w} onChange={() => setWho(w)} /> {w === "all" ? "All labels" : w}</label>)}
       </div>

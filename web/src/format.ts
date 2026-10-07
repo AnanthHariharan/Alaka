@@ -115,3 +115,35 @@ const LABELS: Record<string, string> = {
 export function label(key: string | null | undefined): string {
   return key ? LABELS[key] ?? titleCase(key) : "–";
 }
+
+// ---------- months (YYYY-MM) ----------
+
+/** "2026-10" + n months -> "2026-12". */
+export function shiftMonth(month: string, n: number): string {
+  const [y, m] = month.split("-").map(Number);
+  return currentMonth(new Date(y as number, (m as number) - 1 + n, 1));
+}
+
+/** Last day of a month as YYYY-MM-DD. */
+export function monthEnd(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  return `${month}-${String(new Date(y as number, m as number, 0).getDate()).padStart(2, "0")}`;
+}
+
+/** "October so far" for the current month, otherwise "September 2026". */
+export function monthLabel(month: string, now = new Date()): string {
+  const [y, m] = month.split("-").map(Number);
+  const name = new Date(y as number, (m as number) - 1, 1).toLocaleDateString("en-US", { month: "long" });
+  return month === currentMonth(now) ? `${name} so far` : `${name} ${y}`;
+}
+
+/** "2026-10" -> "Oct". */
+export function monthShort(month: string): string {
+  const [y, m] = month.split("-").map(Number);
+  return new Date(y as number, (m as number) - 1, 1).toLocaleDateString("en-US", { month: "short" });
+}
+
+/** Today as YYYY-MM-DD in local time. */
+export function todayIso(now = new Date()): string {
+  return `${currentMonth(now)}-${String(now.getDate()).padStart(2, "0")}`;
+}

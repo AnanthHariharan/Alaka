@@ -1,49 +1,43 @@
-import { useQuery } from "@tanstack/react-query";
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { api } from "../api";
-import { Async, Metric, Money, PageHeader, Table } from "../components/ui";
-import { formatCents } from "../format";
-import { CHART, SERIES, dollars } from "../palette";
-import type { CashflowRow } from "../types";
+import { NavLink, Route, Routes, useLocation } from "react-router-dom";
+import { MonthSwitcher, useMonth } from "../components/month";
+import { PrivacyToggle } from "../components/privacy";
+import { PageHeader } from "../components/ui";
+import Budgets from "./cashflow/Budgets";
+import InOut from "./cashflow/InOut";
+import Recurring from "./cashflow/Recurring";
+import Spending from "./cashflow/Spending";
+
+// One month, seen four ways. The month lives in the address, so switching tabs keeps it.
+const TABS = [
+  { path: "/cash-flow", label: "Spending" },
+  { path: "/cash-flow/budgets", label: "Budgets" },
+  { path: "/cash-flow/in-and-out", label: "In and out" },
+  { path: "/cash-flow/recurring", label: "Recurring" },
+];
 
 export default function CashFlow() {
-  const q = useQuery({ queryKey: ["cashflow"], queryFn: () => api.get<CashflowRow[]>("/api/insights/cashflow") });
+  const [month, setMonth] = useMonth();
+  const { pathname, search } = useLocation();
+  const recurring = pathname.startsWith("/cash-flow/recurring");
   return (
     <>
-      <PageHeader title="Cash flow" subtitle="Income vs spending per month. Transfers, card payments and investment activity are excluded. Net = income + reimbursements − spending (after refunds)." />
-      <Async q={q}>
-        {(rows) => {
-          const chart = rows.map((r) => ({ month: r.month, Income: (r.income + r.reimbursements) / 100, Spending: r.spending / 100 }));
-          const total = rows.reduce((s, r) => s + r.net, 0);
-          return (
-            <>
-              <div className="card chartbox">
-                <ResponsiveContainer>
-                  <BarChart data={chart}>
-                    <CartesianGrid {...CHART.grid} />
-                    <XAxis dataKey="month" {...CHART.axis} />
-                    <YAxis {...CHART.yAxis} tickFormatter={dollars} />
-                    <Tooltip formatter={(v) => formatCents(Math.round(Number(v) * 100))} {...CHART.tooltip} />
-                    <Legend {...CHART.legend} />
-                    <Bar isAnimationActive={false} dataKey="Income" fill={SERIES.income} maxBarSize={28} radius={[2, 2, 0, 0]} />
-                    <Bar isAnimationActive={false} dataKey="Spending" fill={SERIES.spending} maxBarSize={28} radius={[2, 2, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-              <div className="grid g4" style={{ margin: "16px 0" }}><Metric label="Net cash flow, all months" value={<Money cents={total} signed />} /></div>
-              <Table>
-                <thead><tr><th>Month</th><th className="num">Income</th><th className="num">Reimbursements</th><th className="num">Spending</th><th className="num">Net</th><th className="num">Awaiting review</th></tr></thead>
-                <tbody>
-                  {[...rows].reverse().map((r) => (
-                    <tr key={r.month}><td>{r.month}</td><td className="num">{formatCents(r.income)}</td><td className="num">{formatCents(r.reimbursements)}</td>
-                      <td className="num">{formatCents(r.spending)}</td><td className="num"><Money cents={r.net} signed /></td><td className="num">{r.unresolved_count}</td></tr>
-                  ))}
-                </tbody>
-              </Table>
-            </>
-          );
-        }}
-      </Async>
+      <div className="page-top">
+        <span className="eyebrow">Cash flow</span>
+        <div className="tools">
+          {recurring ? null : <MonthSwitcher month={month} onChange={setMonth} />}
+          <PrivacyToggle />
+        </div>
+      </div>
+      <PageHeader title="Cash flow" />
+      <nav className="subnav" aria-label="Cash flow views">
+        {TABS.map((t) => <NavLink key={t.path} to={{ pathname: t.path, search }} end>{t.label}</NavLink>)}
+      </nav>
+      <Routes>
+        <Route index element={<Spending month={month} />} />
+        <Route path="budgets" element={<Budgets month={month} />} />
+        <Route path="in-and-out" element={<InOut month={month} />} />
+        <Route path="recurring" element={<Recurring />} />
+      </Routes>
     </>
   );
 }
