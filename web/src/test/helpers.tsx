@@ -3,6 +3,7 @@ import { render } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { vi } from "vitest";
+import { AuthProvider } from "../auth";
 
 export interface Call { method: string; path: string; body: unknown }
 type Handler = unknown | ((call: Call) => unknown | { __status: number; body: unknown });
@@ -32,7 +33,7 @@ export function renderPage(ui: ReactElement, route = "/") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[route]}>{ui}</MemoryRouter>
+      <MemoryRouter initialEntries={[route]}><AuthProvider>{ui}</AuthProvider></MemoryRouter>
     </QueryClientProvider>,
   );
 }
