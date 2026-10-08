@@ -23,7 +23,7 @@ CSP = "; ".join([
     "script-src 'self' https://cdn.plaid.com",          # no inline script, no eval
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data:",
-    "connect-src 'self' https://*.plaid.com",
+    "connect-src 'self' https://*.plaid.com https://fnzgdlutmoqerojzyvqg.supabase.co",   # Supabase Auth (sign-in)
     "frame-src https://cdn.plaid.com https://*.plaid.com",  # Plaid Link runs in an iframe
     "frame-ancestors 'none'",
     "base-uri 'self'",

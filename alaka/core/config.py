@@ -5,7 +5,7 @@ from pathlib import Path
 import os
 
 import yaml
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -20,6 +20,8 @@ class Config(BaseModel):
     plaid_redirect_uri: str | None = None  # needed in production for OAuth banks; unset locally
     allowed_origins: list[str] = []  # browser origins allowed to make state-changing requests (production)
     rate_limit_per_minute: int = 120
+    auth: str = "dev"  # dev: the person comes from ALAKA_USER_EMAIL (or the only user); supabase: Google sign-in, required on /api
+    supabase_url: str | None = None  # https://<project>.supabase.co ; the issuer and key source for sign-in passes
     plaid_env: str = "sandbox"
     data_start_date: date = date(2026, 1, 1)
     database_url: str = "sqlite:///data/alaka.db"
@@ -34,6 +36,14 @@ class Config(BaseModel):
     reimbursement_patterns: list[str] = []
     categories: dict[str, str] = {}
     flow_types: dict[str, str] = {}
+
+    @model_validator(mode="after")
+    def _auth_is_coherent(self):
+        if self.auth not in ("dev", "supabase"):
+            raise ValueError(f"auth must be 'dev' or 'supabase', not {self.auth!r}")
+        if self.auth == "supabase" and not (self.supabase_url or "").startswith("https://"):
+            raise ValueError("auth=supabase needs SUPABASE_URL (https://<project>.supabase.co)")
+        return self
 
     @property
     def is_production(self) -> bool:
@@ -65,6 +75,10 @@ def load_config(path: Path | None = None) -> Config:
         data["plaid_redirect_uri"] = os.environ["ALAKA_PLAID_REDIRECT_URI"]
     if os.environ.get("ALAKA_ALLOWED_ORIGINS"):
         data["allowed_origins"] = [o.strip() for o in os.environ["ALAKA_ALLOWED_ORIGINS"].split(",") if o.strip()]
+    if os.environ.get("ALAKA_AUTH"):
+        data["auth"] = os.environ["ALAKA_AUTH"].strip().lower()
+    if os.environ.get("SUPABASE_URL"):
+        data["supabase_url"] = os.environ["SUPABASE_URL"].strip().rstrip("/")
     if os.environ.get("ALAKA_RATE_LIMIT_PER_MINUTE"):
         data["rate_limit_per_minute"] = int(os.environ["ALAKA_RATE_LIMIT_PER_MINUTE"])
     return Config(**data)

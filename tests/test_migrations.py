@@ -16,6 +16,13 @@ from alaka.core.db import Base
 PG = os.environ.get("ALAKA_TEST_DATABASE_URL")
 
 
+def _reset_postgres(conn):
+    """Empty the scratch Postgres. Earlier tests may leave sessions open (idle in a transaction); they would block DROP."""
+    conn.execute(text("select pg_terminate_backend(pid) from pg_stat_activity "
+                      "where datname = current_database() and pid <> pg_backend_pid()"))
+    conn.execute(text("drop schema public cascade")); conn.execute(text("create schema public"))
+
+
 def _cfg(conn) -> Config:
     cfg = Config(str(ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(ROOT / "migrations"))
@@ -35,7 +42,7 @@ def test_migrations_build_a_working_sqlite_schema(tmp_path):
 def test_postgres_migrations_match_the_models_exactly():
     eng = create_engine(PG, poolclass=NullPool)
     with eng.begin() as conn:
-        conn.execute(text("drop schema public cascade")); conn.execute(text("create schema public"))
+        _reset_postgres(conn)
         command.upgrade(_cfg(conn), "head")
         diff = compare_metadata(MigrationContext.configure(conn, opts={"compare_type": True}), Base.metadata)
     assert diff == [], diff
@@ -45,7 +52,7 @@ def test_postgres_migrations_match_the_models_exactly():
 def test_postgres_migration_downgrade_then_upgrade_roundtrips():
     eng = create_engine(PG, poolclass=NullPool)
     with eng.begin() as conn:
-        conn.execute(text("drop schema public cascade")); conn.execute(text("create schema public"))
+        _reset_postgres(conn)
         cfg = _cfg(conn)
         command.upgrade(cfg, "head"); command.downgrade(cfg, "13e50b49bbb1"); command.upgrade(cfg, "head")
         assert compare_metadata(MigrationContext.configure(conn, opts={"compare_type": True}), Base.metadata) == []
@@ -82,7 +89,7 @@ def test_existing_data_becomes_ananths_on_sqlite(tmp_path):
 def test_existing_data_becomes_ananths_on_postgres():
     eng = create_engine(PG, poolclass=NullPool)
     with eng.begin() as conn:
-        conn.execute(text("drop schema public cascade")); conn.execute(text("create schema public"))
+        _reset_postgres(conn)
     _owner_migration_flow(eng)
 
 

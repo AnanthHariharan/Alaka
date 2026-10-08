@@ -3,7 +3,7 @@ or the only user if there is exactly one. With several users and no choice made,
 someone the wrong person's money."""
 import os
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from alaka.core.models import User
@@ -14,7 +14,7 @@ class NoSuchUser(RuntimeError):
 
 
 def get_by_email(db: Session, email: str) -> User:
-    user = db.scalar(select(User).where(User.email == email.strip().lower()))
+    user = db.scalar(select(User).where(func.lower(User.email) == email.strip().lower()))
     if user is None:
         raise NoSuchUser(f"no user with email {email!r}")
     return user
