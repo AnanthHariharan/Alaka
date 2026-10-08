@@ -166,7 +166,9 @@ def test_every_api_route_refuses_a_visitor_with_no_pass(client):
             else:
                 assert r.status_code == 401, (method, path, r.status_code)
     assert checked >= 25, checked
-    assert c.get("/api/not-a-route").status_code == 401                          # unknown paths leak nothing either
+    # Unknown paths leak nothing either: 401 where the app shell's catch-all exists (production), a plain 404 where it
+    # does not (CI builds no web/dist). Never a 200 and never data.
+    assert c.get("/api/not-a-route").status_code in (401, 404)
 
 
 def test_cron_keeps_its_own_secret_not_a_user_pass(client, monkeypatch):

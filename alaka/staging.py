@@ -99,8 +99,9 @@ def probe_app_auth(base_url: str, client: httpx.Client | None = None) -> Report:
     bad = {"authorization": "Bearer abc.def.ghi"}
     for name, path in (("financial data", "/api/insights/overview"), ("review data", "/api/review/queue"),
                        ("bank connections", "/api/items"), ("accounts", "/api/accounts/manual"), ("budgets", "/api/budgets"),
-                       ("who am I", "/api/me"), ("an unknown API path", "/api/not-a-route")):
+                       ("who am I", "/api/me")):
         check(name + ", no pass", "GET", path, REFUSED)
+    check("an unknown API path", "GET", "/api/not-a-route", {401, 404})
     check("who am I, garbage pass", "GET", "/api/me", REFUSED, headers=bad)
     check("financial data, garbage pass", "GET", "/api/insights/overview", REFUSED, headers=bad)
     check("Plaid link token, no pass", "POST", "/api/link/token", REFUSED_WRITE, json={"kind": "transactions"})
