@@ -14,7 +14,23 @@ ITEM_STATUSES = ("healthy", "needs_relogin", "error")
 REVIEW_STATUSES = ("auto", "flagged", "needs_review", "confirmed")
 
 
-class Item(Base):
+class User(Base):
+    """A person who can sign in. Everything below except the shared caches is owned by exactly one user (OwnedMixin);
+    core/scope.py makes the database layer refuse to read or write across owners."""
+    __tablename__ = "users"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String, unique=True)
+    name: Mapped[str] = mapped_column(String)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class OwnedMixin:
+    """Marks a table whose rows belong to one user. Not owned, on purpose: users, jev_cache (a content-hash cache of
+    model answers that is never listed or returned to anyone) and sync_lock (the single global lease)."""
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
+
+
+class Item(OwnedMixin, Base):
     __tablename__ = "items"
     id: Mapped[int] = mapped_column(primary_key=True)
     plaid_item_id: Mapped[str] = mapped_column(String, unique=True)
@@ -28,7 +44,7 @@ class Item(Base):
     accounts: Mapped[list["Account"]] = relationship(back_populates="item")
 
 
-class Account(Base):
+class Account(OwnedMixin, Base):
     __tablename__ = "accounts"
     id: Mapped[int] = mapped_column(primary_key=True)
     plaid_account_id: Mapped[str | None] = mapped_column(String, unique=True)  # null for manual accounts
@@ -42,7 +58,7 @@ class Account(Base):
     item: Mapped[Item | None] = relationship(back_populates="accounts")
 
 
-class BalanceSnapshot(Base):
+class BalanceSnapshot(OwnedMixin, Base):
     __tablename__ = "balance_snapshots"
     __table_args__ = (UniqueConstraint("account_id", "date", "source"),)
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -53,14 +69,14 @@ class BalanceSnapshot(Base):
     source: Mapped[str] = mapped_column(String)  # plaid | manual
 
 
-class TransactionRaw(Base):
+class TransactionRaw(OwnedMixin, Base):
     __tablename__ = "transactions_raw"
     plaid_transaction_id: Mapped[str] = mapped_column(String, primary_key=True)
     payload: Mapped[dict] = mapped_column(JsonType)
     fetched_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
-class Transaction(Base):
+class Transaction(OwnedMixin, Base):
     __tablename__ = "transactions"
     id: Mapped[int] = mapped_column(primary_key=True)
     plaid_transaction_id: Mapped[str] = mapped_column(String, unique=True)
@@ -77,7 +93,7 @@ class Transaction(Base):
     removed: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
-class Holding(Base):
+class Holding(OwnedMixin, Base):
     __tablename__ = "holdings"
     id: Mapped[int] = mapped_column(primary_key=True)
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"))
@@ -90,7 +106,7 @@ class Holding(Base):
     cost_basis_cents: Mapped[int | None] = mapped_column(BigInteger)
 
 
-class InvestmentTransaction(Base):
+class InvestmentTransaction(OwnedMixin, Base):
     __tablename__ = "investment_transactions"
     id: Mapped[int] = mapped_column(primary_key=True)
     plaid_investment_transaction_id: Mapped[str] = mapped_column(String, unique=True)
@@ -103,7 +119,7 @@ class InvestmentTransaction(Base):
     payload: Mapped[dict] = mapped_column(JsonType)
 
 
-class Classification(Base):
+class Classification(OwnedMixin, Base):
     """One row per run; the latest non-superseded row per transaction is current."""
     __tablename__ = "classifications"
     id: Mapped[int] = mapped_column(primary_key=True)
@@ -121,7 +137,7 @@ class Classification(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
-class Rule(Base):
+class Rule(OwnedMixin, Base):
     __tablename__ = "rules"
     id: Mapped[int] = mapped_column(primary_key=True)
     merchant_pattern: Mapped[str] = mapped_column(String)
@@ -131,7 +147,7 @@ class Rule(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
-class Link(Base):
+class Link(OwnedMixin, Base):
     """A matched pair. Direction: card_payment/transfer = outflow -> inflow; refund = refund -> original charge;
     reimbursement = reimbursement inflow -> covered expense (one row per expense).
     The counterpart is either a transaction or (transfers to/from Schwab) an investment transaction."""
@@ -146,8 +162,9 @@ class Link(Base):
     note: Mapped[str | None] = mapped_column(String)
 
 
-class Budget(Base):
+class Budget(OwnedMixin, Base):
     __tablename__ = "budgets"
+    owner_id: Mapped[int] = mapped_column(ForeignKey("users.id"), primary_key=True)  # one budget per category per person
     category: Mapped[str] = mapped_column(String, primary_key=True)
     monthly_cents: Mapped[int] = mapped_column(BigInteger)
 
@@ -160,7 +177,7 @@ class JevCache(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
-class CreditLiability(Base):
+class CreditLiability(OwnedMixin, Base):
     """Latest card details from /liabilities/get (one row per credit account, upserted)."""
     __tablename__ = "credit_liabilities"
     account_id: Mapped[int] = mapped_column(ForeignKey("accounts.id"), primary_key=True)
@@ -175,7 +192,7 @@ class CreditLiability(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
-class SyncRun(Base):
+class SyncRun(OwnedMixin, Base):
     __tablename__ = "sync_runs"
     id: Mapped[int] = mapped_column(primary_key=True)
     trigger: Mapped[str] = mapped_column(String)  # cli | api | schedule
@@ -192,3 +209,6 @@ class SyncLock(Base):
     id: Mapped[int] = mapped_column(primary_key=True)  # always 1
     owner: Mapped[str | None] = mapped_column(String)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime)  # naive UTC
+
+
+from alaka.core import scope  # noqa: E402,F401  (registers the isolation hooks: importing the models is enough to get them)

@@ -22,6 +22,7 @@ def sqlite_engine():
 
 def seed(e):
     s = sessionmaker(e)()
+    s.add(models.User(id=1, email="one@example.test", name="Test One")); s.flush()
     s.add(models.Item(id=1, plaid_item_id="i", institution_name="Chase", access_token_enc=b"\x00\x01sealed", status="healthy",
                       last_synced_at=datetime(2026, 10, 5, 8, 59, 1, 123456)))
     s.add_all([models.Account(id=1, item_id=1, name="Checking", account_class="cash", mask="1", plaid_account_id="a1"),
@@ -56,7 +57,8 @@ def test_refuses_non_empty_target_and_detects_orphans():
         copy_database(src, dst, check_schema=False)
     bad = sqlite_engine()
     with bad.begin() as c:   # SQLite lets a child row point at a parent that does not exist
-        c.execute(text("insert into classifications (transaction_id, source, review_status, tags) values (999, 'jev', 'auto', '{}')"))
+        c.execute(text("insert into users (id, email, name) values (1, 'one@example.test', 'Test One')"))
+        c.execute(text("insert into classifications (transaction_id, source, review_status, tags, owner_id) values (999, 'jev', 'auto', '{}', 1)"))
     assert find_orphans(bad) == {"classifications.transaction_id -> transactions": 1}
     with pytest.raises(CopyError, match="orphaned"):
         copy_database(bad, sqlite_engine(), check_schema=False)
@@ -74,7 +76,7 @@ def test_verify_catches_a_difference():
 @pytest.mark.skipif(not PG, reason="needs ALAKA_TEST_DATABASE_URL (Postgres)")
 def test_sqlite_to_postgres_copy_identical_and_sequences_advance():
     src = sqlite_engine(); seed(src)
-    dst = fresh_engine()
+    dst = fresh_engine(seed_user=False)
     rep = copy_database(src, dst, check_schema=False)
     assert rep["verification"]["tables_identical"] == len(Base.metadata.tables)
     s = sessionmaker(dst)()
@@ -97,9 +99,10 @@ def test_verification_is_independent_of_database_text_ordering():
     """Plaid ids are mixed-case strings: SQLite and Postgres order them differently, so the check must not rely on ORDER BY."""
     src = sqlite_engine()
     with src.begin() as c:
+        c.execute(text("insert into users (id, email, name) values (1, 'one@example.test', 'Test One')"))
         for i, pid in enumerate(["Zeta-1", "alpha_2", "Beta-3", "alpha-1", "_x", "B"]):
-            c.execute(text("insert into transactions_raw (plaid_transaction_id, payload) values (:i, :p)"), {"i": pid, "p": '{"n": %d}' % i})
-    dst = fresh_engine()
+            c.execute(text("insert into transactions_raw (plaid_transaction_id, payload, owner_id) values (:i, :p, 1)"), {"i": pid, "p": '{"n": %d}' % i})
+    dst = fresh_engine(seed_user=False)
     rep = copy_database(src, dst, check_schema=False)
     assert rep["verification"]["tables_identical"] == len(Base.metadata.tables)
 
@@ -108,7 +111,7 @@ def test_verification_is_independent_of_database_text_ordering():
 def test_parity_sqlite_vs_postgres_on_copied_data():
     from alaka.core.parity import compare
     src = sqlite_engine(); seed(src)
-    dst = fresh_engine(); copy_database(src, dst, check_schema=False)
+    dst = fresh_engine(seed_user=False); copy_database(src, dst, check_schema=False)
     rep = compare(src, dst, today=date(2026, 10, 5))
     assert rep["differing"] == [] and rep["identical"] == rep["computations_compared"]
 
@@ -119,6 +122,7 @@ def _items_with_tokens(e, old_key):
     from cryptography.fernet import Fernet
     f = Fernet(old_key)
     s = sessionmaker(e)()
+    s.add(models.User(id=1, email="one@example.test", name="Test One")); s.flush()
     s.add(models.Item(id=1, plaid_item_id="i1", institution_name="Chase", access_token_enc=f.encrypt(b"access-production-AAA"), status="healthy"))
     s.add(models.Item(id=2, plaid_item_id="i2", institution_name="Schwab", access_token_enc=f.encrypt(b"access-production-BBB"), status="healthy"))
     s.commit(); s.close()

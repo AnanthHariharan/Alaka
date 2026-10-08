@@ -17,7 +17,7 @@ def set_budget(db: Session, cfg: Config, category: str, monthly_cents: int | Non
     """monthly_cents=None removes the budget."""
     if category not in cfg.categories:
         raise ValueError(f"unknown category {category!r}")
-    row = db.get(Budget, category)
+    row = db.scalar(select(Budget).where(Budget.category == category))  # scoped to the current user
     if monthly_cents is None:
         if row:
             db.delete(row)

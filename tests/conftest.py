@@ -15,7 +15,7 @@ from alaka.core.config import load_config
 from alaka.core.db import Base
 
 
-def fresh_engine():
+def fresh_engine(seed_user: bool = True):
     url = os.environ.get("ALAKA_TEST_DATABASE_URL")
     if url:
         eng = create_engine(url, poolclass=NullPool)  # no lingering connections between tests
@@ -26,6 +26,12 @@ def fresh_engine():
     else:
         eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(eng)
+    if not seed_user:  # a target for the copy and restore tools, which refuse anything that already has data
+        return eng
+    with eng.begin() as c:  # user 1 exists in every test database, like Ananth does after the migration
+        c.execute(text("insert into users (id, email, name) values (1, 'one@example.test', 'Test One')"))
+        if eng.dialect.name == "postgresql":
+            c.execute(text("select setval(pg_get_serial_sequence('users', 'id'), 1)"))
     return eng
 
 
@@ -40,6 +46,27 @@ class _IsolatedKeyring(KeyringBackend):
     def get_password(self, service, username): return self.store.get((service, username))
     def set_password(self, service, username, password): self.store[(service, username)] = password
     def delete_password(self, service, username): self.store.pop((service, username), None)
+
+
+@pytest.fixture(autouse=True)
+def default_test_user():
+    """Most tests are about one person's data and just open a session. Give a session that was never bound to anyone
+    user 1, so they don't each have to. Production has no such default: an unbound session raises ScopeError.
+    A test that wants to see that (or to act as someone else) sets session.info["owner_id"] itself, even to None."""
+    from sqlalchemy import event
+    from sqlalchemy.orm import Session
+
+    def bind_default(session, *_):
+        session.info.setdefault("owner_id", 1)
+
+    def on_execute(state):
+        bind_default(state.session)
+
+    event.listen(Session, "do_orm_execute", on_execute, insert=True)
+    event.listen(Session, "before_flush", bind_default, insert=True)
+    yield
+    event.remove(Session, "do_orm_execute", on_execute)
+    event.remove(Session, "before_flush", bind_default)
 
 
 @pytest.fixture(autouse=True)

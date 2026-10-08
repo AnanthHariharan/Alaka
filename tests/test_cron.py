@@ -23,7 +23,9 @@ def env(monkeypatch):
     monkeypatch.setattr(cron.httpx, "get", ping)
     app = create_app(Config(env="local"))
     app.dependency_overrides[deps.get_plaid] = lambda: object()
-    app.dependency_overrides[deps.get_engine] = lambda: object()
+    from tests.conftest import fresh_engine
+    eng = fresh_engine()
+    app.dependency_overrides[deps.get_engine] = lambda: eng
     return TestClient(app), run, ping
 
 
@@ -49,7 +51,7 @@ def test_rejects_missing_or_wrong_credentials(env, headers):
 def test_runs_a_full_refresh_and_pings_on_success(env):
     client, run, ping = env
     r = client.get("/api/cron/refresh", headers=auth())
-    assert r.status_code == 200 and r.json() == {"status": "ok", "run_id": 7, "classified": 3}
+    assert r.status_code == 200 and r.json() == {"status": "ok", "run_id": 7, "users": 1, "classified": 3}
     args, kwargs = run.call_args
     assert args[2] == "cron" and kwargs["process"] is True                  # sync + classify + match
     ping.assert_called_once()

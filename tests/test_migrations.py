@@ -49,3 +49,46 @@ def test_postgres_migration_downgrade_then_upgrade_roundtrips():
         cfg = _cfg(conn)
         command.upgrade(cfg, "head"); command.downgrade(cfg, "13e50b49bbb1"); command.upgrade(cfg, "head")
         assert compare_metadata(MigrationContext.configure(conn, opts={"compare_type": True}), Base.metadata) == []
+
+
+def _owner_migration_flow(eng):
+    """The owner migration: a database that already holds someone's money gives it all to Ananth (user 1); a brand-new
+    database stays empty so `alaka db copy` can fill it (that tool refuses a target that has data)."""
+    with eng.begin() as conn:
+        command.upgrade(_cfg(conn), "c4e8a1d27f90")
+        conn.execute(text("insert into items (plaid_item_id, institution_name, access_token_enc, status) values ('i', 'Chase', :b, 'healthy')"), {"b": b"\x00"})
+        conn.execute(text("insert into accounts (id, item_id, name, account_class, is_manual) values (1, 1, 'Checking', 'cash', false)"))
+        conn.execute(text("insert into transactions (plaid_transaction_id, account_id, posted_date, amount_cents, description, pending, removed) "
+                          "values ('t', 1, '2026-03-01', -500, 'Coffee', false, false)"))
+        conn.execute(text("insert into rules (merchant_pattern, category) values ('cafe', 'food_and_drink')"))
+        conn.execute(text("insert into budgets (category, monthly_cents) values ('housing', 150000)"))
+    with eng.begin() as conn:
+        command.upgrade(_cfg(conn), "head")
+    with eng.begin() as conn:
+        assert conn.execute(text("select id, email, name from users")).all() == [(1, "ananthhariharan1@gmail.com", "Ananth Hariharan")]
+        for t in ("items", "accounts", "transactions", "rules", "budgets"):
+            assert tuple(conn.execute(text(f"select count(*), min(owner_id), max(owner_id) from {t}")).one()) == (1, 1, 1), t
+        assert conn.execute(text("select category, monthly_cents from budgets")).all() == [("housing", 150000)]
+        conn.execute(text("insert into users (email, name) values ('b@example.test', 'B')"))           # the next person gets id 2
+        assert conn.execute(text("select max(id) from users")).scalar() == 2
+        conn.execute(text("insert into budgets (owner_id, category, monthly_cents) values (2, 'housing', 1)"))   # same category, other person
+
+
+def test_existing_data_becomes_ananths_on_sqlite(tmp_path):
+    _owner_migration_flow(create_engine(f"sqlite:///{tmp_path / 'old.db'}", poolclass=NullPool))
+
+
+@pytest.mark.skipif(not PG, reason="needs ALAKA_TEST_DATABASE_URL (Postgres)")
+def test_existing_data_becomes_ananths_on_postgres():
+    eng = create_engine(PG, poolclass=NullPool)
+    with eng.begin() as conn:
+        conn.execute(text("drop schema public cascade")); conn.execute(text("create schema public"))
+    _owner_migration_flow(eng)
+
+
+def test_a_fresh_database_gets_no_users(tmp_path):
+    fresh = create_engine(f"sqlite:///{tmp_path / 'fresh.db'}", poolclass=NullPool)
+    with fresh.begin() as conn:
+        command.upgrade(_cfg(conn), "head")
+    with fresh.connect() as conn:
+        assert conn.execute(text("select count(*) from users")).scalar() == 0

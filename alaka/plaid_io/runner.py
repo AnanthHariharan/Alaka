@@ -7,6 +7,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
+from alaka.core import scope
 from alaka.core.models import SyncLock, SyncRun
 from alaka.plaid_io import sync
 
@@ -65,14 +66,15 @@ def release_lease(engine, owner: str) -> None:
         db.commit()
 
 
-def run_sync(engine, client, trigger: str, wait_seconds: int = 0, run_id: int | None = None,
+def run_sync(engine, client, trigger: str, owner_id: int, wait_seconds: int = 0, run_id: int | None = None,
              process: bool = False, jev=None) -> dict:
-    """process=True also classifies new transactions and re-runs matching (the daily job: 'refresh')."""
+    """Sync one person's banks. process=True also classifies new transactions and re-runs matching (the daily job:
+    'refresh'). The lease is global, so two people's syncs never overlap either."""
     owner = uuid.uuid4().hex
     if not acquire_lease(engine, owner):
         raise SyncAlreadyRunning("another sync is in progress")
     try:
-        db = sessionmaker(engine, expire_on_commit=False)()
+        db = scope.bind(sessionmaker(engine, expire_on_commit=False)(), owner_id)
         run = db.get(SyncRun, run_id) if run_id else None
         if not run:
             run = SyncRun(trigger=trigger, started_at=_now(), status="running")

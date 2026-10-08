@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from alaka.core import scope
 from alaka.api.deps import get_db, get_engine, get_plaid
 from alaka.core.models import SyncRun
 from alaka.plaid_io import runner
@@ -18,7 +19,7 @@ def sync_now(plaid=Depends(get_plaid), db: Session = Depends(get_db), engine=Dep
     run = SyncRun(trigger="api", started_at=datetime.now(timezone.utc).replace(tzinfo=None), status="running")
     db.add(run); db.commit()
     try:
-        rep = runner.run_sync(engine, plaid, "api", wait_seconds=0, run_id=run.id, process=True)
+        rep = runner.run_sync(engine, plaid, "api", scope.owner_of(db), wait_seconds=0, run_id=run.id, process=True)
     except runner.SyncAlreadyRunning:
         run.status, run.finished_at, run.report = "failed", datetime.now(timezone.utc).replace(tzinfo=None), {"error": "SyncAlreadyRunning"}
         db.commit()
