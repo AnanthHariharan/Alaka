@@ -5,8 +5,7 @@ import { BrowserRouter } from "react-router-dom";
 import { ApiError } from "./api";
 import App from "./App";
 import { AuthProvider } from "./auth";
-import "@fontsource/martel/700.css";
-import "@fontsource/martel/800.css";
+import "@fontsource/tiro-devanagari-hindi/400.css";
 import "@fontsource-variable/anek-latin";
 import "./styles.css";
 

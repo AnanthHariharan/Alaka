@@ -9,9 +9,9 @@
   --shadow: 0 1px 0 rgb(80 60 20 / 5%), 0 6px 18px -12px rgb(80 60 20 / 18%);
   --grain-opacity: .05;
 
-  /* Both rooted in Indian type design. Martel (Dan Reynolds, drawn with Devanagari): the name, headings and figures.
+  /* Both rooted in Indian type design. Tiro Devanagari Hindi (Tiro Typeworks, John Hudson and Fiona Ross): the name, headings and figures.
      Anek Latin (Ek Type, Mumbai): everything else. Its tabular figures change only the digits, so they are on throughout. */
-  --display: "Martel", Georgia, "Times New Roman", serif;
+  --display: "Tiro Devanagari Hindi", Georgia, "Times New Roman", serif;
   --sans: "Anek Latin Variable", "Anek Latin", system-ui, -apple-system, "Segoe UI", sans-serif;
 
   --radius: 4px; --nav-w: 232px;
@@ -37,7 +37,7 @@ html, body, #root { height: 100%; }
 body {
   margin: 0; background: var(--bg); color: var(--fg);
   font: 400 15.5px/1.55 var(--sans); font-variant-numeric: tabular-nums;
-  font-synthesis: none; /* only the loaded Martel weights (700, 800) may be used; never fake others */
+  font-synthesis: none; /* Tiro has one weight: never let the browser fake a bolder one */
   -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility;
 }
 /* A whisper of paper grain. Purely decorative, never under text contrast-critical colours. */
@@ -52,10 +52,10 @@ a:hover { text-decoration-color: currentColor; }
 strong { font-weight: 600; }
 
 h1 {
-  font: 800 2.35rem/1.15 var(--display); letter-spacing: -.02em; margin: 0;
+  font: 400 2.35rem/1.15 var(--display); letter-spacing: -.01em; margin: 0;
 }
 h2 {
-  font: 700 1.3rem/1.3 var(--display); letter-spacing: -.01em; margin: 44px 0 14px;
+  font: 400 1.3rem/1.3 var(--display); margin: 44px 0 14px;
   display: flex; align-items: baseline; gap: 16px;
 }
 h2::after { content: ""; flex: 1; border-top: 1px solid var(--line); transform: translateY(-.3em); }
@@ -68,7 +68,7 @@ h2::after { content: ""; flex: 1; border-top: 1px solid var(--line); transform: 
   display: flex; flex-direction: column; gap: 1px;
 }
 .brand {
-  font: 800 2rem/1.1 var(--display); color: var(--accent); letter-spacing: -.02em;
+  font: 400 2rem/1.1 var(--display); color: var(--accent); letter-spacing: -.01em;
   padding: 0 12px 20px; margin-bottom: 14px; position: relative; text-decoration: none;
 }
 .brand::after { content: ""; position: absolute; left: 12px; bottom: 0; width: 34px; border-top: 1px solid var(--gold); }
@@ -111,7 +111,7 @@ p.muted.small { margin: 12px 0; }
 .metric { padding: 18px 22px 20px; }
 .metric .label { font: 500 .84rem/1.3 var(--sans); color: var(--muted); }
 .metric .value {
-  font: 700 1.7rem/1.25 var(--display); letter-spacing: -.015em;
+  font: 400 1.7rem/1.25 var(--display); letter-spacing: -.005em;
   margin-top: 6px; overflow-wrap: anywhere; letter-spacing: -.005em;
 }
 .metric .hint { color: var(--muted); font-size: .8rem; line-height: 1.4; margin-top: 6px; max-width: 30ch; }
@@ -208,7 +208,7 @@ label.chip:has(input:focus-visible) { outline: 2px solid var(--focus); outline-o
 
 /* ---------- review ---------- */
 .review-item { display: grid; gap: 10px; min-width: 0; overflow-wrap: anywhere; padding: 18px 20px; }
-.review-item .amount { font: 700 1.4rem/1.2 var(--display); letter-spacing: -.01em; }
+.review-item .amount { font: 400 1.4rem/1.2 var(--display); }
 
 /* ---------- charts ---------- */
 .chartbox { height: 340px; padding: 20px 18px 10px 6px; } .chartbox.short { height: 260px; }
@@ -259,8 +259,8 @@ kbd { font: 600 .7rem/1 var(--sans); border: 1px solid currentColor; border-radi
 .ov-col { display: grid; gap: 28px; min-width: 0; }
 .worth { padding: 22px 24px 16px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 20px; align-items: end; }
 .worth .k, .pair .k { font-size: .9rem; font-weight: 500; color: var(--muted); }
-.worth .v { font: 800 2.9rem/1.1 var(--display); letter-spacing: -.03em; margin-top: 4px; }
-.delta { display: inline-flex; gap: 5px; align-items: center; margin-top: 8px; font-size: .88rem; font-weight: 500; color: var(--accent-ink); background: var(--tint); border-radius: 999px; padding: 2px 10px; }
+.worth .v { font: 400 2.9rem/1.1 var(--display); letter-spacing: -.015em; margin-top: 4px; }
+.delta { display: inline-flex; white-space: nowrap; gap: 5px; align-items: center; margin-top: 8px; font-size: .88rem; font-weight: 500; color: var(--accent-ink); background: var(--tint); border-radius: 999px; padding: 2px 10px; }
 .delta.down { color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); }
 .delta.flat { color: var(--muted); background: color-mix(in srgb, var(--rule) 22%, transparent); }
 .spark { width: min(260px, 100%); height: 84px; }
@@ -271,7 +271,7 @@ kbd { font: 600 .7rem/1 var(--sans); border: 1px solid currentColor; border-radi
 .pair { display: grid; grid-template-columns: 1fr 1fr; padding: 0; }
 .pair > div { padding: 18px 22px; min-width: 0; }
 .pair > div + div { border-left: 1px solid var(--line); }
-.pair .v { font: 700 1.65rem/1.25 var(--display); letter-spacing: -.02em; margin-top: 4px; }
+.pair .v { font: 400 1.65rem/1.25 var(--display); letter-spacing: -.01em; margin-top: 4px; }
 .pair .v small { font: 500 .95rem var(--sans); color: var(--muted); letter-spacing: 0; }
 .pair p { margin: 8px 0 0; font-size: .86rem; line-height: 1.45; color: var(--muted); }
 .pace-wrap { margin: 14px 0 4px; }
@@ -302,7 +302,7 @@ ul.upcoming { list-style: none; margin: 0; padding: 4px 0; }
 .upcoming li { display: grid; grid-template-columns: 3.2em minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 18px; }
 .upcoming li + li { border-top: 1px solid var(--line); }
 .upcoming .day { text-align: center; line-height: 1.1; }
-.upcoming .day b { display: block; font: 700 1.2rem/1.15 var(--display); }
+.upcoming .day b { display: block; font: 400 1.2rem/1.15 var(--display); }
 .upcoming .day span { font-size: .68rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .upcoming .what { min-width: 0; }
 .upcoming .what span { display: block; font-size: .8rem; color: var(--muted); }
@@ -315,13 +315,13 @@ ul.upcoming { list-style: none; margin: 0; padding: 4px 0; }
 .sort-card { padding: 26px 28px 22px; animation: enter .28s ease-out; }
 @keyframes enter { from { opacity: 0; transform: translateY(10px); } }
 .sort-card .head { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 18px; }
-.sort-card .merchant, .sort-card .amount { font: 800 1.8rem/1.2 var(--display); letter-spacing: -.02em; overflow-wrap: anywhere; }
+.sort-card .merchant, .sort-card .amount { font: 400 1.8rem/1.2 var(--display); letter-spacing: -.01em; overflow-wrap: anywhere; }
 .sort-card .amount { text-align: right; }
 .sort-card .meta { color: var(--muted); font-size: .92rem; }
 .group-dates { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .group-dates span { font-size: .84rem; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 10px; }
 .ask { margin-top: 20px; padding-top: 18px; border-top: 1px dashed var(--rule); }
-.ask .q { font: 700 1.2rem/1.35 var(--display); }
+.ask .q { font: 400 1.2rem/1.35 var(--display); }
 .ask .why { margin-top: 4px; font-size: .9rem; color: var(--muted); max-width: 42em; }
 .choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
 button.choice {
@@ -388,7 +388,7 @@ main label.switch { display: inline-flex; align-items: center; gap: 10px; cursor
 .strip { display: flex; flex-wrap: wrap; padding: 0; overflow: hidden; }
 .strip > div { flex: 1 1 190px; padding: 16px 22px 18px; box-shadow: -1px 0 0 var(--line), 0 -1px 0 var(--line); min-width: 0; }
 .strip .k { font-size: .88rem; font-weight: 500; color: var(--muted); }
-.strip .v { font: 800 1.8rem/1.25 var(--display); letter-spacing: -.02em; margin-top: 4px; }
+.strip .v { font: 400 1.8rem/1.25 var(--display); letter-spacing: -.01em; margin-top: 4px; }
 .strip .v.small-v, .strip .small-v { font-size: 1.2rem; line-height: 2.05; }
 .strip .h { font-size: .82rem; color: var(--muted); margin-top: 2px; line-height: 1.4; }
 .card.empty { color: var(--muted); }
@@ -449,7 +449,7 @@ ul.rec { list-style: none; margin: 0; padding: 4px 0; }
 .rec li { display: grid; grid-template-columns: 3.2em minmax(0, 1fr) auto; gap: 4px 14px; align-items: center; padding: 11px 22px; }
 .rec li + li { border-top: 1px solid var(--line); }
 .rec .day { text-align: center; line-height: 1.1; }
-.rec .day b { display: block; font: 700 1.2rem/1.15 var(--display); }
+.rec .day b { display: block; font: 400 1.2rem/1.15 var(--display); }
 .rec .day span { font-size: .68rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .rec .what { min-width: 0; }
 .rec .what small { display: block; font-size: .8rem; color: var(--muted); }
@@ -461,7 +461,7 @@ ul.rec { list-style: none; margin: 0; padding: 4px 0; }
 .hero { padding: 22px 24px 16px; }
 .hero-top { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 24px; margin-bottom: 14px; }
 .hero .k { font-size: .92rem; font-weight: 500; color: var(--muted); }
-.hero .v { font: 800 2.9rem/1.1 var(--display); letter-spacing: -.03em; margin-top: 4px; }
+.hero .v { font: 400 2.9rem/1.1 var(--display); letter-spacing: -.015em; margin-top: 4px; }
 .deltas { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); padding: 2px; }
 .seg button { background: none; border: 0; padding: 3px 11px; border-radius: 999px; font-size: .84rem; color: var(--muted); font-weight: 500; }
@@ -476,7 +476,7 @@ ul.rec { list-style: none; margin: 0; padding: 4px 0; }
 .acc-group + .acc-group { border-top: 1px solid var(--line); }
 .acc-group h3 { font: 600 .82rem/1.3 var(--sans); color: var(--muted); margin: 0; padding: 12px 22px 4px; display: flex; justify-content: space-between; }
 .acc { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 2px 14px; align-items: center; padding: 10px 22px; }
-.mono { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font: 700 .9rem var(--display); color: #fbf8f1; }
+.mono { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; font: 400 .9rem var(--display); color: #fbf8f1; }
 .acc .who { min-width: 0; }
 .acc .who b { font-weight: 600; display: block; line-height: 1.3; overflow-wrap: anywhere; }
 .acc .who small { font-size: .8rem; color: var(--muted); }
@@ -501,8 +501,13 @@ details.history summary { cursor: pointer; font-size: .88rem; color: var(--muted
 details.history ul { list-style: none; margin: 8px 0 0; padding: 0; font-size: .86rem; display: grid; gap: 4px; }
 details.history li { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); }
 
+/* Two-column pages stack before their columns get cramped. The sidebar takes ~330px of the window, so a 1280px
+   window leaves ~950px of content: below that the side column would squeeze its text into a sliver. */
+@media (max-width: 1280px) {
+  .ov, .ledger { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 1000px) {
-  .ov, .inbox, .ledger { grid-template-columns: minmax(0, 1fr); }
+  .inbox { grid-template-columns: minmax(0, 1fr); }
   .queue { display: none; }
 }
 
@@ -566,9 +571,9 @@ details.history li { display: flex; justify-content: space-between; gap: 10px; c
   box-shadow: var(--shadow), inset 0 0 0 5px var(--panel), inset 0 0 0 6px var(--gold);
 }
 .entry-logo:empty { display: none; } /* reserved for the logo; takes no room until it exists */
-.entry-name { font: 800 2.75rem/1 var(--display); letter-spacing: -.02em; margin: 0; color: var(--fg); }
+.entry-name { font: 400 2.75rem/1 var(--display); letter-spacing: -.01em; margin: 0; color: var(--fg); }
 .entry-rule { border: 0; height: 4px; margin: 22px 0 26px; border-top: 1px solid var(--gold); border-bottom: 1px solid var(--gold); } /* the double rule of a ledger heading */
-.entry h1 { font: 700 1.5rem/1.25 var(--display); letter-spacing: -.01em; }
+.entry h1 { font: 400 1.5rem/1.25 var(--display); }
 .entry-lede { margin: 10px 0 0; color: var(--muted); }
 .entry-notice { min-height: 1px; margin: 22px 0 0; }
 .entry-notice p { margin: 0; padding: 2px 0 2px 14px; border-left: 3px solid var(--rule); }
