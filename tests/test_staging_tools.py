@@ -128,7 +128,7 @@ def test_check_tokens_reports_counts_only(monkeypatch):
 
 # ---- the probe for when the app's own sign-in is the gate
 
-def _app_auth_server(leak: str | None = None):
+def _app_auth_server(leak: str | None = None, shell_for_docs: bool = False, docs_body: str | None = None):
     """A deployment where strangers get the public pages and 401 from every API route (optionally one leaky route)."""
     def handler(req):
         path = req.url.path
@@ -138,8 +138,10 @@ def _app_auth_server(leak: str | None = None):
             return httpx.Response(200, text="private data")
         if path in ("/", "/link", "/oauth-return") or path == "/api/health":
             return httpx.Response(200, text="ok")
-        if path in ("/docs", "/openapi.json"):
-            return httpx.Response(404)
+        if path in ("/docs", "/openapi.json", "/redoc"):
+            if docs_body is not None:
+                return httpx.Response(200, text=docs_body)
+            return httpx.Response(200, text="<!doctype html><div id=root></div>") if shell_for_docs else httpx.Response(404)
         if path.startswith("/api/cron/"):
             return httpx.Response(401)
         return httpx.Response(401) if path.startswith("/api/") else httpx.Response(404)
@@ -166,3 +168,16 @@ def test_app_auth_probe_cli(monkeypatch):
     assert ok.exit_code == 0 and "refused" in ok.output
     monkeypatch.setattr(st, "default_client", lambda: _app_auth_server("/api/budgets"))
     assert CliRunner().invoke(app, ["staging", "probe", "https://x.example", "--app-auth"]).exit_code == 1
+
+
+def test_app_auth_probe_accepts_the_app_shell_answering_docs_addresses():
+    """Production serves the React page for any unknown address, so /docs is a 200 that is NOT the API docs."""
+    from alaka.staging import probe_app_auth
+    assert probe_app_auth("https://x.example", _app_auth_server(shell_for_docs=True)).ok
+
+
+@pytest.mark.parametrize("body", ['{"openapi":"3.1.0","paths":{}}', "<html><title>alakā - Swagger UI</title>", "<redoc spec-url=x>"])
+def test_app_auth_probe_fails_if_real_api_docs_are_exposed(body):
+    from alaka.staging import probe_app_auth
+    rep = probe_app_auth("https://x.example", _app_auth_server(docs_body=body))
+    assert not rep.ok and any("exposed" in c.detail for c in rep.checks) and body not in str(rep)

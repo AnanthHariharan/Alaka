@@ -77,6 +77,7 @@ def probe(base_url: str, client: httpx.Client | None = None) -> Report:
 REFUSED = {401}                  # a missing/garbage pass is 401 exactly, not a redirect, not a 200, not a crash
 REFUSED_WRITE = {401, 403}       # a state-changing request may be stopped by the same-origin check first
 HIDDEN = {401, 403, 404}
+DOC_MARKERS = ("swagger", '"openapi"', "redoc", "fastapi")   # what the generated API documentation contains
 
 
 def probe_app_auth(base_url: str, client: httpx.Client | None = None) -> Report:
@@ -96,6 +97,18 @@ def probe_app_auth(base_url: str, client: httpx.Client | None = None) -> Report:
         detail = f"HTTP {r.status_code}" + ("" if ok else " (answered a stranger!)" if r.status_code < 500 else " (the request reached a crashing handler)")
         rep.checks.append(Check(name, ok, detail))
 
+    def docs_hidden(name: str, path: str):
+        try:
+            r = c.get(base + path)
+        except httpx.HTTPError:
+            rep.checks.append(Check(name, False, "could not connect"))
+            return
+        text = r.text.lower() if r.status_code == 200 else ""
+        leaks = any(m in text for m in DOC_MARKERS)
+        ok = r.status_code in HIDDEN or (r.status_code == 200 and not leaks)
+        detail = f"HTTP {r.status_code}" + (" (the app's own page, not API docs)" if ok and r.status_code == 200 else "" if ok else " (API documentation is exposed!)" if leaks else "")
+        rep.checks.append(Check(name, ok, detail))
+
     bad = {"authorization": "Bearer abc.def.ghi"}
     for name, path in (("financial data", "/api/insights/overview"), ("review data", "/api/review/queue"),
                        ("bank connections", "/api/items"), ("accounts", "/api/accounts/manual"), ("budgets", "/api/budgets"),
@@ -108,8 +121,10 @@ def probe_app_auth(base_url: str, client: httpx.Client | None = None) -> Report:
     check("sync now, no pass", "POST", "/api/sync", REFUSED_WRITE)
     check("cron without credentials", "GET", "/api/cron/refresh", {401, 503})
     check("cron with a wrong secret", "GET", "/api/cron/refresh", {401, 503}, headers={"authorization": "Bearer not-the-secret"})
-    check("API docs", "GET", "/docs", HIDDEN)
-    check("OpenAPI schema", "GET", "/openapi.json", HIDDEN)
+    # The page shell answers every unknown address with its own HTML (200), so "not a 404" is not a leak. What matters is
+    # that the real API docs are absent: refused, missing, or just the app shell. The body is inspected, never reported.
+    for name, path in (("API docs", "/docs"), ("OpenAPI schema", "/openapi.json"), ("ReDoc", "/redoc")):
+        docs_hidden(name, path)
     check("API health is up", "GET", "/api/health", {200})
     check("the sign-in page loads", "GET", "/", {200})
 
