@@ -56,7 +56,7 @@ def get(client, token=None, path="/api/me"):
 def test_a_valid_pass_for_an_invited_email_is_welcome(client):
     c, _ = client
     r = get(c, mint())
-    assert r.status_code == 200 and r.json() == {"id": 1, "email": "one@example.test", "name": "Test One"}
+    assert r.status_code == 200 and r.json() == {"id": 1, "email": "one@example.test", "name": "Test One", "is_admin": False}
 
 
 def test_each_person_gets_their_own_data(client):
