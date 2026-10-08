@@ -1,4 +1,6 @@
-// Same-origin JSON client. The browser attaches the Vercel Authentication cookie and an Origin header automatically.
+// Same-origin JSON client. Sends the sign-in pass as a bearer token once real sign-in is on (see session.ts); the browser
+// also attaches the Vercel Authentication cookie and an Origin header automatically.
+import { sessionRejected, sessionToken } from "./session";
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -23,6 +25,8 @@ export function buildQuery(params?: Params): string {
 
 function friendly(status: number, detail: string | undefined): string {
   if (status === 429) return "Too many requests. Wait a minute and try again.";
+  if (status === 401) return "You have been signed out. Please sign in again.";
+  if (status === 403 && detail === "not_invited") return "This Google account isn't on the invitation list.";
   if (status === 403) return detail ?? "That request was blocked.";
   if (status === 409) return detail ?? "That conflicts with something already in progress.";
   if (status >= 500) return "The server hit a problem. Try again shortly.";
@@ -31,11 +35,15 @@ function friendly(status: number, detail: string | undefined): string {
 
 async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
   let res: Response;
+  const token = await sessionToken();
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers["content-type"] = "application/json";
+  if (token) headers.authorization = `Bearer ${token}`;
   try {
     res = await fetch(path, {
       method,
       credentials: "same-origin",
-      headers: body === undefined ? undefined : { "content-type": "application/json" },
+      headers: Object.keys(headers).length ? headers : undefined,
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
@@ -49,6 +57,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   }
   if (!res.ok) {
     const detail = typeof (data as { detail?: unknown } | null)?.detail === "string" ? (data as { detail: string }).detail : undefined;
+    if (token && res.status === 401) sessionRejected("session_expired");
+    if (token && res.status === 403 && detail === "not_invited") sessionRejected("not_invited");
     throw new ApiError(res.status, friendly(res.status, detail));
   }
   return data as T;

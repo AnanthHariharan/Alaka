@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "../api";
+import { realAuthOn, useAuth } from "../auth";
 import { Async, PageHeader, Table } from "../components/ui";
 import { CHART, SERIES } from "../palette";
 import type { Acc, Accuracy as Data } from "../types";
@@ -24,6 +25,19 @@ function Bands({ title, rows }: { title: string; rows: Record<string, Acc> }) {
   );
 }
 
+/** Who is signed in. Hidden while the build still runs on the mock, which has no real person to show. */
+function Account() {
+  const auth = useAuth();
+  if (!realAuthOn() || auth.status !== "signedIn") return null;
+  return (
+    <>
+      <h2>Signed in</h2>
+      <p>{auth.user.name !== auth.user.email ? <><strong>{auth.user.name}</strong> <span className="muted">{auth.user.email}</span></> : <strong>{auth.user.email}</strong>}</p>
+      <button type="button" className="secondary" onClick={() => void auth.signOut()}>Sign out</button>
+    </>
+  );
+}
+
 export default function Accuracy() {
   const [who, setWho] = useState<(typeof WHO)[number]>("all");
   const q = useQuery({ queryKey: ["accuracy", who], queryFn: () => api.get<Data>("/api/accuracy", { labeled_by: who === "all" ? undefined : who }) });
@@ -31,6 +45,7 @@ export default function Accuracy() {
     <>
       <div className="page-top"><span className="eyebrow">Settings</span></div>
       <PageHeader title="Settings" />
+      <Account />
       <h2>Sorting accuracy</h2>
       <p className="muted small">How often automatic sorting matched the answers you confirmed. It helps decide how much still needs a look in the Inbox.</p>
       <div className="row" role="radiogroup" aria-label="Labels from">

@@ -1,11 +1,24 @@
 const $ = (s) => document.querySelector(s);
-const msg = (t, bad) => { const m = $("#msg"); m.textContent = t; m.className = bad ? "bad" : "muted"; };
+const L = window.LinkLogic;
+const msg = (t, bad) => { const m = $("#msg"); m.textContent = t; m.className = bad ? "bad" : "muted"; $("#signin-link").hidden = true; };
+// Calm line, plus a way back to the app (which refreshes the pass; this page cannot).
+const needSignIn = (text, needsApp) => { msg(text, false); $("#signin-link").hidden = !needsApp; };
 const api = async (path, body) => {
-  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: {"content-type":"application/json"}, body: JSON.stringify(body) });
+  // Read fresh on every call: after the visitor refreshes the pass in the app, the next click just works.
+  const pass = L.readSession(localStorage, Date.now() / 1000);
+  const headers = L.authHeaders(pass.token);
+  if (body !== undefined) headers["content-type"] = "application/json";
+  const r = await fetch(path, body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.detail || r.statusText);
+  if (!r.ok) {
+    const e = new Error(j.detail || r.statusText);
+    e.notice = L.signInNotice(r.status, j.detail);
+    throw e;
+  }
   return j;
 };
+// Show a sign-in problem calmly; anything else as an ordinary error.
+const fail = (e) => (e.notice ? needSignIn(e.notice.text, e.notice.needsApp) : msg(e.message, true));
 let connected = new Set();
 
 async function refresh() {
@@ -28,8 +41,6 @@ async function refresh() {
   }
 }
 
-const L = window.LinkLogic;
-
 function run(pending, returning) {
   L.savePending(sessionStorage, pending);   // survive the bank's redirect to /oauth-return
   const handler = Plaid.create(L.plaidConfig(pending, window.location.href, returning, {
@@ -46,7 +57,7 @@ function run(pending, returning) {
         }
         if (returning) { history.replaceState(null, "", "/link"); }
         await refresh();
-      } catch (e) { msg(e.message, true); }
+      } catch (e) { fail(e); }
     },
     onEvent: (name, meta) => {
       if (pending.mode === "new" && name === "SELECT_INSTITUTION" && connected.has(meta.institution_id)) {
@@ -63,21 +74,24 @@ async function link(kind) {
   try {
     const { link_token } = await api("/api/link/token", { kind });
     run({ token: link_token, mode: "new" }, false);
-  } catch (e) { msg(e.message, true); }
+  } catch (e) { fail(e); }
 }
 
 async function reconnect(id) {
   try {
     const { link_token } = await api(`/api/items/${id}/reconnect-token`, {});
     run({ token: link_token, mode: "reconnect", itemId: id }, false);
-  } catch (e) { msg(e.message, true); }
+  } catch (e) { fail(e); }
 }
 
 document.querySelectorAll("button[data-kind]").forEach(b => b.onclick = () => link(b.dataset.kind));
-refresh().catch(e => msg(e.message, true));
+refresh().catch(fail);
 
 if (L.isOAuthReturn(window.location.pathname)) {   // the bank sent the browser back here: resume the same Link session
   const pending = L.loadPending(sessionStorage);
-  if (pending) refresh().then(() => run(pending, true));
+  // The bank trip can outlast the pass. Keep the pending session (this URL still resumes it) until the app has refreshed it.
+  if (pending && L.readSession(localStorage, Date.now() / 1000).reason === "expired") {
+    needSignIn("Your sign-in ended while you were at the bank. Open alakā to refresh it, then reload this page to continue.", true);
+  } else if (pending) refresh().then(() => run(pending, true));
   else msg("Nothing to resume. Start again from the Link page.", true);
 }

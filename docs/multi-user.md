@@ -42,8 +42,8 @@ matching re-run, stamping, cross-owner writes, acting on someone else's ids, who
 
 # Step 3: sign-in (backend half; branch `auth-backend`)
 
-Status: **server side built and tested; not deployed; the browser half is separate (sign-in page UI in progress, Supabase
-client wiring still to do).** Nothing changes in production until `ALAKA_AUTH=supabase` is set.
+Status: **server side and browser half built and tested; not deployed. The browser half sits behind `VITE_AUTH` (see
+below); Google itself is not configured yet.** Nothing changes in production until `ALAKA_AUTH=supabase` is set.
 
 ## How it works
 1. The browser signs in with Google through Supabase Auth and holds a signed pass (a JWT).
@@ -75,9 +75,36 @@ browser to reach `https://fnzgdlutmoqerojzyvqg.supabase.co`.
 3. `alaka staging probe https://alaka.hariharan.uk --app-auth` : a stranger must get 401 from every API route.
 4. Only then turn off Vercel Authentication, so the other three can reach the site. Re-run the probe.
 
+## Browser half (branch `auth-browser`)
+Built behind a build flag. **`VITE_AUTH=supabase` turns real sign-in on**; without it the app behaves exactly as before
+(mock user, no Supabase code downloaded, no `Authorization` header). The owner sets it in Vercel at cutover, together with
+`ALAKA_AUTH=supabase` and `SUPABASE_URL` (rollout step 2 above); both sides flip, then redeploy.
+
+- `web/src/auth.tsx`: the real provider (supabase-js, PKCE, session kept in localStorage, auto-refresh). After Google it asks
+  `/api/me`: 200 signed in; `403 not_invited` shows the not-invited screen and forgets the session so the next click can pick
+  another account; `401` gets one refresh then `session_expired`; anything else is `failed`. Sign-out also empties the data cache.
+- `web/src/api.ts` sends `Authorization: Bearer` on every request (via `session.ts`); a `401` signs out with "session expired".
+- Settings shows who is signed in and a Sign out button (only when the flag is on).
+- `/link` and `/oauth-return` (`static/link.js`, logic in `link-logic.js`) read the pass supabase-js keeps in localStorage
+  (`sb-fnzgdlutmoqerojzyvqg-auth-token`) and send it. They cannot refresh it. Expired or rejected: a calm line and a link to
+  open alakā (which refreshes it). If it lapsed during a bank trip, the pending Link session is kept and reloading the
+  `/oauth-return` address resumes it after the app has refreshed the pass. With no Supabase session at all (today's
+  `auth=dev`) nothing is sent and nothing is blocked.
+
+### Manual test, once Google is configured (build with `VITE_AUTH=supabase`, server with `ALAKA_AUTH=supabase`)
+1. Open the site in a private window: you land on **Sign in**. The address bar shows no `code=` or `#access_token`.
+2. Sign in with an invited Google account: you reach the Overview; Settings shows your name and email.
+3. Reload: still signed in. Sign out in Settings: back at Sign in; the browser Back button shows no data.
+4. Sign in with a Google account that is NOT invited: "This Google account isn't on the invitation list." Click
+   "Use a different Google account": Google shows the account picker, and an invited one works.
+5. While signed in, open `/link`: accounts load. Delete the `sb-…-auth-token` key in DevTools > Application > Local
+   Storage and click Link: "Your sign-in has ended." with a link to open alakā.
+6. Link a bank that uses OAuth (Chase): after returning to `/oauth-return` it resumes and links.
+7. In DevTools > Network, any `/api/*` request has an `Authorization: Bearer` header; none appears in a URL.
+
 ## Still to do
-- Browser: Supabase client, attach the pass to every API call, sign-in flow, handle 401/403 (the UI session defines the
-  `useAuth` interface this plugs into).
-- The Plaid link page (`/link`, `/oauth-return`, `static/link.js`) is a separate page and must attach the pass too.
-- Google Cloud OAuth client + Supabase dashboard provider settings (Ananth does these; secrets never go through chat).
+- Google Cloud OAuth client + Supabase dashboard provider settings (Ananth does these; secrets never go through chat),
+  then the manual test above, then rollout steps 2-4.
 - Possible hardening: bind the Supabase user id to the users row on first sign-in (today the email is the identity).
+- After a real Google round trip the visitor lands on `/`, not the page they first asked for (the app only remembers it
+  across the in-app redirect).
