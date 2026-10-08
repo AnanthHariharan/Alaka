@@ -1,0 +1,11 @@
+title = "alakā secret scan"
+
+[extend]
+useDefault = true
+
+# Supabase "publishable" keys (sb_publishable_...) are public by design: they ship in every visitor's browser bundle and
+# only identify the project. Nothing else is exempted; the secret key, the database password and the Google client secret
+# must never match this.
+[allowlist]
+description = "Supabase publishable key"
+regexes = ['''sb_publishable_[A-Za-z0-9_\-]{20,}''']
