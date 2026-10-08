@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { Link } from "react-router-dom";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { formatCents } from "../format";
 
@@ -73,4 +74,8 @@ export function Async<T>({ q, children }: { q: UseQueryResult<T>; children: (dat
 
 export function Table({ children }: { children: ReactNode }) {
   return <div className="table-wrap"><table>{children}</table></div>;
+}
+
+export function NotFound() {
+  return <p>Page not found. <Link to="/">Back to the overview</Link></p>;
 }

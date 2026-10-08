@@ -10,7 +10,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 const actions = () => ({ signIn: vi.fn(async () => {}), signOut: vi.fn(async () => {}) });
 const signedOut = (problem: AuthProblem = null): Auth => ({ status: "signedOut", problem, ...actions() });
-const signedIn: Auth = { status: "signedIn", user: { name: "Asha", email: "asha@example.com" }, problem: null, ...actions() };
+const signedIn: Auth = { status: "signedIn", user: { name: "Asha", email: "asha@example.com", isAdmin: false }, problem: null, ...actions() };
 
 function renderApp(auth: Auth, route: string | { pathname: string; state: unknown } = "/sign-in") {
   vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 404 })));
