@@ -185,14 +185,14 @@ def test_investments_paging_and_holdings_replace(env):
 def test_runner_logs_run_and_releases_lease(env):
     eng, db, item, client = env
     client.transactions_sync.return_value = page()
-    rep = runner.run_sync(eng, client, "cli")
+    rep = runner.run_sync(eng, client, "cli", 1)
     assert rep["status"] == "ok"
     run = db.get(SyncRun, rep["run_id"])
     assert run.status == "ok" and run.finished_at
     from alaka.core.models import SyncLock
     db.expire_all()
     assert db.get(SyncLock, 1).owner is None and db.get(SyncLock, 1).locked_until is None  # released: a second run can start
-    assert runner.run_sync(eng, client, "cli")["status"] == "ok"
+    assert runner.run_sync(eng, client, "cli", 1)["status"] == "ok"
 
 
 def test_lease_blocks_second_run_and_expires(env):
@@ -202,7 +202,7 @@ def test_lease_blocks_second_run_and_expires(env):
     assert runner.acquire_lease(eng, "me")
     assert not runner.acquire_lease(eng, "someone-else")              # held
     with pytest.raises(runner.SyncAlreadyRunning):
-        runner.run_sync(eng, client, "cli")
+        runner.run_sync(eng, client, "cli", 1)
     runner.release_lease(eng, "someone-else")                          # only the owner can release
     assert not runner.acquire_lease(eng, "someone-else")
     runner.release_lease(eng, "me")
@@ -230,7 +230,7 @@ def test_refresh_processes_new_transactions_after_sync(env, tmp_path):
             seen["n"] = len(reqs)
             return [Result("jev-t", {"flow_type": {"kind": "choice", "choice": "income", "confidence": 0.99}}) for _ in reqs]
         stats = type("S", (), {"cache_hits": 0, "api_calls": 0, "failures": 0, "input_tokens": 0, "output_tokens": 0})()
-    rep = runner.run_sync(eng, client, "schedule", process=True, jev=FakeJev())
+    rep = runner.run_sync(eng, client, "schedule", 1, process=True, jev=FakeJev())
     assert rep["status"] == "ok" and rep["classify"]["total"] == 1 and "error" not in rep["match"]
     from alaka.core.models import Classification
     assert db.query(Classification).count() == 1
@@ -241,6 +241,6 @@ def test_refresh_survives_classify_failure(env, tmp_path):
     client.transactions_sync.return_value = page(added=[tx("t1", "chk", 42.50)])
     class Boom:
         def ask_many(self, *a, **k): raise RuntimeError("secret detail")
-    rep = runner.run_sync(eng, client, "schedule", process=True, jev=Boom())
+    rep = runner.run_sync(eng, client, "schedule", 1, process=True, jev=Boom())
     assert rep["classify"] == {"error": "RuntimeError"} and rep["status"] == "partial"   # synced data kept; no detail leaked
     assert db.query(Transaction).count() == 1

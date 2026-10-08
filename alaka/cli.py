@@ -121,15 +121,58 @@ def schedule_uninstall():
     typer.echo("Removed." if schedule.uninstall() else "Nothing installed.")
 
 
+def _owner_id(engine, email: str | None) -> int:
+    """The person a command acts for: --user, else ALAKA_USER_EMAIL, else the only user."""
+    from sqlalchemy.orm import sessionmaker
+
+    from alaka.core import users
+
+    with sessionmaker(engine)() as s:
+        try:
+            return users.resolve_default(s, email).id
+        except users.NoSuchUser as e:
+            typer.echo(f"STOPPED: {e}"); raise typer.Exit(2)
+
+
+user_app = typer.Typer(help="People who use this installation.")
+app.add_typer(user_app, name="user")
+
+
+@user_app.command("add")
+def user_add(email: str, name: str):
+    """Add a person. They own their own banks, rules and budgets and cannot see anyone else's."""
+    from alaka.core import scope, users  # noqa: F401
+    from alaka.core.db import make_engine
+    from sqlalchemy.orm import sessionmaker
+
+    with sessionmaker(make_engine())() as s:
+        u = users.add(s, email, name); s.commit()
+        typer.echo(f"added {u.name} <{u.email}> as user {u.id}")
+
+
+@user_app.command("list")
+def user_list():
+    from sqlalchemy import select
+    from sqlalchemy.orm import sessionmaker
+
+    from alaka.core.db import make_engine
+    from alaka.core.models import User
+
+    with sessionmaker(make_engine())() as s:
+        for u in s.scalars(select(User).order_by(User.id)):
+            typer.echo(f"{u.id}\t{u.email}\t{u.name}")
+
+
 @app.command()
-def sync(trigger: str = "cli", wait: int = typer.Option(90, help="Seconds to wait for a brand-new item's history")):
+def sync(user: str = typer.Option(None, help="Email of the person to sync (default: ALAKA_USER_EMAIL, or the only user)"), trigger: str = "cli", wait: int = typer.Option(90, help="Seconds to wait for a brand-new item's history")):
     """Pull transactions, investments, liabilities and balances from Plaid."""
     from alaka.core.db import make_engine
     from alaka.plaid_io.client import plaid_client
     from alaka.plaid_io.runner import SyncAlreadyRunning, run_sync
 
     try:
-        rep = run_sync(make_engine(), plaid_client(), trigger, wait_seconds=wait)
+        eng = make_engine()
+        rep = run_sync(eng, plaid_client(), trigger, _owner_id(eng, user), wait_seconds=wait)
     except SyncAlreadyRunning:
         typer.echo("Another sync is already running."); raise typer.Exit(2)
     for r in rep.get("items", []):
@@ -141,14 +184,15 @@ def sync(trigger: str = "cli", wait: int = typer.Option(90, help="Seconds to wai
 
 
 @app.command()
-def refresh(trigger: str = "cli", wait: int = typer.Option(90, help="Seconds to wait for a brand-new item's history")):
+def refresh(user: str = typer.Option(None, help="Email of the person to refresh (default: ALAKA_USER_EMAIL, or the only user)"), trigger: str = "cli", wait: int = typer.Option(90, help="Seconds to wait for a brand-new item's history")):
     """The daily job: sync from Plaid, classify anything new, then re-run matching."""
     from alaka.core.db import make_engine
     from alaka.plaid_io.client import plaid_client
     from alaka.plaid_io.runner import SyncAlreadyRunning, run_sync
 
     try:
-        rep = run_sync(make_engine(), plaid_client(), trigger, wait_seconds=wait, process=True)
+        eng = make_engine()
+        rep = run_sync(eng, plaid_client(), trigger, _owner_id(eng, user), wait_seconds=wait, process=True)
     except SyncAlreadyRunning:
         typer.echo("Another sync is already running."); raise typer.Exit(2)
     for r in rep.get("items", []):

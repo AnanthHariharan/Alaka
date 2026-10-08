@@ -37,10 +37,14 @@ def make_engine(url: str | None = None):
 
 
 @contextmanager
-def session_scope(engine=None) -> Iterator[Session]:
+def session_scope(engine=None, owner_id: int | None = None, email: str | None = None) -> Iterator[Session]:
+    """A session acting for one user: `owner_id`, else the user named by `email` / ALAKA_USER_EMAIL / the only user."""
+    from alaka.core import scope, users
+
     engine = engine or make_engine()
     s = sessionmaker(engine, expire_on_commit=False)()
     try:
+        scope.bind(s, owner_id if owner_id is not None else users.resolve_default(s, email).id)
         yield s
         s.commit()
     except Exception:

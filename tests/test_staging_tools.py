@@ -118,7 +118,7 @@ def test_check_tokens_reports_counts_only(monkeypatch):
     eng = fresh_engine()
     with eng.begin() as c:
         for tok, key in (("secret-a", good), ("secret-b", good), ("secret-c", other)):
-            c.execute(insert(Item).values(plaid_item_id=tok + "id", institution_name="x", access_token_enc=Fernet(key).encrypt(tok.encode()), status="ok"))
+            c.execute(insert(Item).values(plaid_item_id=tok + "id", institution_name="x", access_token_enc=Fernet(key).encrypt(tok.encode()), status="ok", owner_id=1))
     monkeypatch.setattr("alaka.core.db.make_engine", lambda url=None: eng)
     monkeypatch.setenv("ALAKA_TARGET_FERNET_KEY", good.decode())
     res = CliRunner().invoke(cli.app, ["db", "check-tokens", "sqlite://"])

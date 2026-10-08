@@ -152,13 +152,13 @@ def test_recipient_from_environment(tmp_path, monkeypatch):
 @pytest.mark.skipif(not PG, reason="needs ALAKA_TEST_DATABASE_URL (Postgres)")
 def test_backup_from_postgres_restores_into_sqlite_and_back_into_postgres(keys):
     secret, public = keys
-    pg = fresh_engine()
+    pg = fresh_engine(seed_user=False)
     sqlite_src = sqlite_engine(); seed(sqlite_src)
     from alaka.core.copydb import copy_database
     copy_database(sqlite_src, pg, check_schema=False)
     blob, summary = create_backup(pg, [public])
     assert restore_test(blob, secret)["rows"] == summary["rows"]                    # Postgres -> scratch SQLite
-    pg2 = fresh_engine()
+    pg2 = fresh_engine(seed_user=False)
     rep = restore(blob, secret, pg2)                                                # Postgres -> Postgres (disaster recovery)
     assert rep["rows"] == summary["rows"]
     s = sessionmaker(pg2)()
