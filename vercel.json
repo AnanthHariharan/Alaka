@@ -10,7 +10,7 @@
           "headers": [
             {
               "key": "Content-Security-Policy",
-              "value": "default-src 'self'; script-src 'self' https://cdn.plaid.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://*.plaid.com; frame-src https://cdn.plaid.com https://*.plaid.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+              "value": "default-src 'self'; script-src 'self' https://cdn.plaid.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://*.plaid.com https://fnzgdlutmoqerojzyvqg.supabase.co; frame-src https://cdn.plaid.com https://*.plaid.com; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
             },
             {
               "key": "X-Content-Type-Options",

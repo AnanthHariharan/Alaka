@@ -124,3 +124,45 @@ def test_check_tokens_reports_counts_only(monkeypatch):
     res = CliRunner().invoke(cli.app, ["db", "check-tokens", "sqlite://"])
     assert res.exit_code == 1 and "opened with this key: 2, not opened: 1" in res.output
     assert "secret" not in res.output and good.decode() not in res.output
+
+
+# ---- the probe for when the app's own sign-in is the gate
+
+def _app_auth_server(leak: str | None = None):
+    """A deployment where strangers get the public pages and 401 from every API route (optionally one leaky route)."""
+    def handler(req):
+        path = req.url.path
+        if req.url.scheme == "http":
+            return httpx.Response(308, headers={"location": "https://x.example/"})
+        if leak and path == leak:
+            return httpx.Response(200, text="private data")
+        if path in ("/", "/link", "/oauth-return") or path == "/api/health":
+            return httpx.Response(200, text="ok")
+        if path in ("/docs", "/openapi.json"):
+            return httpx.Response(404)
+        if path.startswith("/api/cron/"):
+            return httpx.Response(401)
+        return httpx.Response(401) if path.startswith("/api/") else httpx.Response(404)
+    return transport(handler)
+
+
+def test_app_auth_probe_passes_when_every_api_route_refuses_strangers():
+    from alaka.staging import probe_app_auth
+    rep = probe_app_auth("https://x.example", _app_auth_server())
+    assert rep.ok, str(rep)
+
+
+@pytest.mark.parametrize("leak", ["/api/insights/overview", "/api/me", "/api/not-a-route", "/api/items"])
+def test_app_auth_probe_fails_if_any_api_route_answers_a_stranger(leak):
+    from alaka.staging import probe_app_auth
+    rep = probe_app_auth("https://x.example", _app_auth_server(leak))
+    assert not rep.ok and "private data" not in str(rep)
+
+
+def test_app_auth_probe_cli(monkeypatch):
+    import alaka.staging as st
+    monkeypatch.setattr(st, "default_client", lambda: _app_auth_server())
+    ok = CliRunner().invoke(app, ["staging", "probe", "https://x.example", "--app-auth"])
+    assert ok.exit_code == 0 and "refused" in ok.output
+    monkeypatch.setattr(st, "default_client", lambda: _app_auth_server("/api/budgets"))
+    assert CliRunner().invoke(app, ["staging", "probe", "https://x.example", "--app-auth"]).exit_code == 1

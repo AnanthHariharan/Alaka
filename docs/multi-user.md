@@ -39,3 +39,45 @@ brings users along.
 `tests/test_isolation.py` (16): structure, fail-closed, every read endpoint, joins/subqueries/counts, bulk delete/update,
 matching re-run, stamping, cross-owner writes, acting on someone else's ids, who-am-I, per-person daily refresh.
 `tests/test_migrations.py`: existing data becomes Ananth's on SQLite and Postgres; a fresh database stays empty.
+
+# Step 3: sign-in (backend half; branch `auth-backend`)
+
+Status: **server side built and tested; not deployed; the browser half is separate (sign-in page UI in progress, Supabase
+client wiring still to do).** Nothing changes in production until `ALAKA_AUTH=supabase` is set.
+
+## How it works
+1. The browser signs in with Google through Supabase Auth and holds a signed pass (a JWT).
+2. Every `/api` request carries it as `Authorization: Bearer <pass>`.
+3. `api/deps.get_current_user_id` runs on **every** request (it is an app-level dependency, so no route can forget it).
+   With `auth=supabase` it verifies the pass (`core/supabase_auth.py`), takes the email and finds that person in the
+   `users` table: **the users table is the invite list**. `alaka user add EMAIL NAME` invites someone.
+4. Not signed in: `401` (`unauthorized`, or `session_expired`). Signed in with Google but not invited: `403 not_invited`.
+   `GET /api/me` answers who you are; the sign-in screen calls it right after Google.
+
+## What the verifier insists on
+Signature against the project's public ES256/RS256 keys (JWKS, cached), algorithm list fixed in code (never HS*, never
+`none`, so the public-key-as-HMAC-secret trick fails), issuer, audience `authenticated`, expiry, a Google provider and an
+email Google has verified. Fails closed: if the key fetch fails, that is a 401.
+
+## Not covered by sign-in on purpose
+The page shell, `/link`, `/oauth-return` and static files (no data in them; the browser can't attach a header to a page
+navigation), `/api/health`, and `/api/cron/*` (its own `CRON_SECRET`). A test walks the whole route table and fails if any
+other `/api` route answers a visitor with no pass.
+
+## Settings
+`ALAKA_AUTH=supabase` and `SUPABASE_URL=https://<project>.supabase.co` (not secrets). Default is `dev`: the person is
+`ALAKA_USER_EMAIL` or the only user, which is what production does today behind the Vercel gate. The CSP now allows the
+browser to reach `https://fnzgdlutmoqerojzyvqg.supabase.co`.
+
+## Rollout (order matters)
+1. Merge, run the user migration on production (see above), deploy. Still `auth=dev`, Vercel gate still on: no change.
+2. Finish the browser half; set `ALAKA_AUTH=supabase` + `SUPABASE_URL` in Vercel; sign in and check everything works.
+3. `alaka staging probe https://alaka.hariharan.uk --app-auth` : a stranger must get 401 from every API route.
+4. Only then turn off Vercel Authentication, so the other three can reach the site. Re-run the probe.
+
+## Still to do
+- Browser: Supabase client, attach the pass to every API call, sign-in flow, handle 401/403 (the UI session defines the
+  `useAuth` interface this plugs into).
+- The Plaid link page (`/link`, `/oauth-return`, `static/link.js`) is a separate page and must attach the pass too.
+- Google Cloud OAuth client + Supabase dashboard provider settings (Ananth does these; secrets never go through chat).
+- Possible hardening: bind the Supabase user id to the users row on first sign-in (today the email is the identity).

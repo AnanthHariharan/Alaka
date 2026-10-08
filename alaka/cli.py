@@ -783,16 +783,17 @@ app.add_typer(staging_app, name="staging")
 
 @staging_app.command("probe")
 def staging_probe(url: str = typer.Argument(..., help="e.g. https://alaka-staging.hariharan.uk"),
-                  also: list[str] = typer.Option(None, "--also", help="Another URL for the same deployment, e.g. its *.vercel.app address (repeatable)")):
+                  also: list[str] = typer.Option(None, "--also", help="Another URL for the same deployment, e.g. its *.vercel.app address (repeatable)"),
+                  app_auth: bool = typer.Option(False, "--app-auth", help="The app's own Google sign-in is the gate (Vercel protection is off): pages are public, every /api route must answer 401")):
     """Request the site as a stranger. Every request must be stopped at the login gate; anything that reaches the app is a failure."""
     from alaka import staging
 
     failed = False
     for u in [url, *(also or [])]:
-        rep = staging.probe(u, staging.default_client())
+        rep = (staging.probe_app_auth if app_auth else staging.probe)(u, staging.default_client())
         typer.echo(f"\n{u}\n{rep}")
         failed |= not rep.ok
-    typer.echo("\nNOT PROTECTED: fix this before putting any data here." if failed else "\nAll requests were stopped at the gate.")
+    typer.echo("\nNOT PROTECTED: fix this before putting any data here." if failed else "\nAll requests were stopped at the gate." if not app_auth else "\nEvery API request from a stranger was refused.")
     if failed:
         raise typer.Exit(1)
 

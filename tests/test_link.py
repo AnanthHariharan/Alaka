@@ -38,6 +38,7 @@ def env():
         try: yield s
         finally: s.close()
     app.dependency_overrides[deps.get_db] = _db
+    app.dependency_overrides[deps.get_current_user_id] = lambda: 1
     yield TestClient(app), plaid, eng
 
 

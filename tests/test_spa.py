@@ -35,9 +35,13 @@ def test_hashed_assets_are_served_and_cached_forever(dist):
 
 
 def test_unknown_api_paths_404_as_json_not_html(dist):
-    r = client(dist).get("/api/does-not-exist")
+    from alaka.api import deps
+    app = create_app(Config(), web_dist=dist)
+    app.dependency_overrides[deps.get_current_user_id] = lambda: 1     # sign-in is tested in test_auth.py; this is about routing
+    c = TestClient(app, base_url="https://alaka.hariharan.uk", raise_server_exceptions=False)
+    r = c.get("/api/does-not-exist")
     assert r.status_code == 404 and "root" not in r.text
-    assert client(dist).get("/api/health").json() == {"ok": True}
+    assert c.get("/api/health").json() == {"ok": True}
 
 
 def test_missing_asset_is_a_404_not_the_app(dist):

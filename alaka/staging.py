@@ -70,3 +70,53 @@ def probe(base_url: str, client: httpx.Client | None = None) -> Report:
     except httpx.HTTPError:
         rep.checks.append(Check("HTTP is redirected to HTTPS", False, "could not connect"))
     return rep
+
+
+# ---- sign-in mode: the Vercel gate is off, so the pages are public on purpose and the API must refuse strangers
+
+REFUSED = {401}                  # a missing/garbage pass is 401 exactly, not a redirect, not a 200, not a crash
+REFUSED_WRITE = {401, 403}       # a state-changing request may be stopped by the same-origin check first
+HIDDEN = {401, 403, 404}
+
+
+def probe_app_auth(base_url: str, client: httpx.Client | None = None) -> Report:
+    """Request the deployment as a stranger when the app itself is the gate (auth=supabase). Public: the page shell,
+    /link, /oauth-return (no data in them), /api/health. Everything else under /api must answer 401."""
+    base = base_url.rstrip("/")
+    rep = Report(base)
+    c = client or default_client()
+
+    def check(name: str, method: str, path: str, allowed: set[int], **kw):
+        try:
+            r = c.request(method, base + path, **kw)
+        except httpx.HTTPError:
+            rep.checks.append(Check(name, False, "could not connect"))
+            return
+        ok = r.status_code in allowed
+        detail = f"HTTP {r.status_code}" + ("" if ok else " (answered a stranger!)" if r.status_code < 500 else " (the request reached a crashing handler)")
+        rep.checks.append(Check(name, ok, detail))
+
+    bad = {"authorization": "Bearer abc.def.ghi"}
+    for name, path in (("financial data", "/api/insights/overview"), ("review data", "/api/review/queue"),
+                       ("bank connections", "/api/items"), ("accounts", "/api/accounts/manual"), ("budgets", "/api/budgets"),
+                       ("who am I", "/api/me"), ("an unknown API path", "/api/not-a-route")):
+        check(name + ", no pass", "GET", path, REFUSED)
+    check("who am I, garbage pass", "GET", "/api/me", REFUSED, headers=bad)
+    check("financial data, garbage pass", "GET", "/api/insights/overview", REFUSED, headers=bad)
+    check("Plaid link token, no pass", "POST", "/api/link/token", REFUSED_WRITE, json={"kind": "transactions"})
+    check("sync now, no pass", "POST", "/api/sync", REFUSED_WRITE)
+    check("cron without credentials", "GET", "/api/cron/refresh", {401, 503})
+    check("cron with a wrong secret", "GET", "/api/cron/refresh", {401, 503}, headers={"authorization": "Bearer not-the-secret"})
+    check("API docs", "GET", "/docs", HIDDEN)
+    check("OpenAPI schema", "GET", "/openapi.json", HIDDEN)
+    check("API health is up", "GET", "/api/health", {200})
+    check("the sign-in page loads", "GET", "/", {200})
+
+    plain = base.replace("https://", "http://", 1)
+    try:
+        r = c.get(plain + "/")
+        ok = r.status_code in (301, 302, 307, 308) and str(r.headers.get("location", "")).startswith("https://")
+        rep.checks.append(Check("HTTP is redirected to HTTPS", ok, f"HTTP {r.status_code}"))
+    except httpx.HTTPError:
+        rep.checks.append(Check("HTTP is redirected to HTTPS", False, "could not connect"))
+    return rep

@@ -206,6 +206,7 @@ def test_api_flow(db):
     def _db(): yield db
     api_app = create_app()   # fresh app = fresh in-memory rate limiter
     api_app.dependency_overrides[deps.get_db] = _db
+    api_app.dependency_overrides[deps.get_current_user_id] = lambda: 1
     try:
         c = TestClient(api_app)
         assert c.get("/api/review/count").json()["total"] == 1
