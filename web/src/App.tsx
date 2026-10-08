@@ -2,8 +2,10 @@ import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { api } from "./api";
+import { useAuth } from "./auth";
 import { Loading } from "./components/ui";
 import Overview from "./pages/Overview";
+import SignIn from "./pages/SignIn";
 import { timeAgo } from "./format";
 import type { Overview as OverviewData, ReviewCount } from "./types";
 
@@ -39,7 +41,19 @@ function Moved({ to }: { to: string }) {
   return <Navigate to={{ pathname: to, search }} replace />;
 }
 
+/** The entry page lives outside the shell, so a signed-out visitor never triggers a data query. */
 export default function App() {
+  const auth = useAuth();
+  const location = useLocation();
+  if (location.pathname === "/sign-in") return <SignIn />;
+  if (auth.status === "loading") return <Loading />;
+  if (auth.status === "signedOut") {
+    return <Navigate to="/sign-in" replace state={{ from: location.pathname + location.search + location.hash }} />;
+  }
+  return <Shell />;
+}
+
+function Shell() {
   const count = useQuery({ queryKey: ["review-count"], queryFn: () => api.get<ReviewCount>("/api/review/count") });
   const overview = useQuery({ queryKey: ["overview"], queryFn: () => api.get<OverviewData>("/api/insights/overview") });
   const sync = overview.data?.last_sync;
