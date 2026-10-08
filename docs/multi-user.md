@@ -102,6 +102,13 @@ Built behind a build flag. **`VITE_AUTH=supabase` turns real sign-in on**; witho
 6. Link a bank that uses OAuth (Chase): after returning to `/oauth-return` it resumes and links.
 7. In DevTools > Network, any `/api/*` request has an `Authorization: Bearer` header; none appears in a URL.
 
+## People page (owner only; branch `admin-people-ui`)
+`/settings/people`, linked from Settings only when `/api/me` says `is_admin` (`useAuth().user.isAdmin`; the mock is not an
+admin unless `VITE_AUTH_MOCK_ADMIN=1`). It reads `GET /api/admin/users` and shows name, email, joined, banks linked,
+"needs a look" (only when above zero), and last sync; never balances or bank names, read only. A non-admin who types the
+address sees "Page not found" and no admin request is made; a 403 from the server shows a calm message. The server's 403 is
+the real lock. Dev builds only: `?preview=people|empty|forbidden|error` shows each state with no server.
+
 ## Still to do
 - Google Cloud OAuth client + Supabase dashboard provider settings (Ananth does these; secrets never go through chat),
   then the manual test above, then rollout steps 2-4.

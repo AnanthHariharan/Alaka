@@ -3,7 +3,7 @@ import { lazy, Suspense, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { api } from "./api";
 import { useAuth } from "./auth";
-import { Loading } from "./components/ui";
+import { Loading, NotFound } from "./components/ui";
 import Overview from "./pages/Overview";
 import SignIn from "./pages/SignIn";
 import { timeAgo } from "./format";
@@ -14,6 +14,7 @@ const CashFlow = lazy(() => import("./pages/CashFlow"));
 const Wealth = lazy(() => import("./pages/Wealth"));
 const Review = lazy(() => import("./pages/Review"));
 const Settings = lazy(() => import("./pages/Accuracy"));
+const People = lazy(() => import("./pages/People"));
 
 const icon = (d: ReactNode) => <svg className="i" viewBox="0 0 24 24" aria-hidden="true">{d}</svg>;
 const ICONS = {
@@ -84,8 +85,9 @@ function Shell() {
           <Route path="/wealth" element={<Wealth />} />
           <Route path="/review" element={<Review />} />
           <Route path="/settings" element={<Settings />} />
+          <Route path="/settings/people" element={<People />} />
           {Object.entries(MOVED).map(([from, to]) => <Route key={from} path={from} element={<Moved to={to} />} />)}
-          <Route path="*" element={<p>Page not found. <Link to="/">Back to the overview</Link></p>} />
+          <Route path="*" element={<NotFound />} />
         </Routes>
         </Suspense>
       </main>

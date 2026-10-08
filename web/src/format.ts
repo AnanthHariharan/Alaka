@@ -147,3 +147,10 @@ export function monthShort(month: string): string {
 export function todayIso(now = new Date()): string {
   return `${currentMonth(now)}-${String(now.getDate()).padStart(2, "0")}`;
 }
+
+/** A server timestamp -> "Oct 3, 2026" (naive timestamps are UTC, as in timeAgo). */
+export function formatDate(iso: string | null | undefined): string {
+  if (!iso) return "–";
+  const t = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : `${iso}Z`);
+  return Number.isNaN(t) ? "–" : new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+}

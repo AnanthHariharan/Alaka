@@ -4,7 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { registerSession, type SessionProblem } from "./session";
 import { SUPABASE_KEY, SUPABASE_URL } from "./supabase-config";
 
-export interface AuthUser { name: string; email: string }
+export interface AuthUser { name: string; email: string; isAdmin: boolean }
 /** Why the visitor is looking at the sign-in page instead of the app. null when nothing went wrong. */
 export type AuthProblem = "not_invited" | "failed" | "session_expired" | null;
 
@@ -28,7 +28,8 @@ export function useAuth(): Auth {
   return auth;
 }
 
-const MOCK_USER: AuthUser = { name: "Demo User", email: "demo@example.com" };
+// The mock is an ordinary person unless VITE_AUTH_MOCK_ADMIN=1 (so tests and the dev server can see the owner-only pages).
+const mockUser = (): AuthUser => ({ name: "Demo User", email: "demo@example.com", isAdmin: import.meta.env.VITE_AUTH_MOCK_ADMIN === "1" });
 
 /**
  * Real Google sign-in through Supabase only when the build says so (VITE_AUTH=supabase). Otherwise the mock below, which
@@ -42,8 +43,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 /** Mock implementation: no network. Signed in unless VITE_AUTH_MOCK=signedout. */
 function MockAuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<AuthUser | null>(import.meta.env.VITE_AUTH_MOCK === "signedout" ? null : MOCK_USER);
-  const signIn = useCallback(async () => { setUser(MOCK_USER); }, []);
+  const [user, setUser] = useState<AuthUser | null>(import.meta.env.VITE_AUTH_MOCK === "signedout" ? null : mockUser());
+  const signIn = useCallback(async () => { setUser(mockUser()); }, []);
   const signOut = useCallback(async () => { setUser(null); }, []);
   const value = useMemo<Auth>(
     () => (user ? { status: "signedIn", user, problem: null, signIn, signOut } : { status: "signedOut", problem: null, signIn, signOut }),
@@ -58,8 +59,8 @@ type Me = { ok: true; user: AuthUser } | { ok: false; status: number; detail?: s
 async function fetchMe(token: string): Promise<Me> {
   try {
     const res = await fetch("/api/me", { headers: { authorization: `Bearer ${token}` }, credentials: "same-origin" });
-    const body = (await res.json().catch(() => null)) as { name?: string; email?: string; detail?: unknown } | null;
-    if (res.ok && body && typeof body.email === "string") return { ok: true, user: { name: body.name || body.email, email: body.email } };
+    const body = (await res.json().catch(() => null)) as { name?: string; email?: string; is_admin?: boolean; detail?: unknown } | null;
+    if (res.ok && body && typeof body.email === "string") return { ok: true, user: { name: body.name || body.email, email: body.email, isAdmin: body.is_admin === true } };
     return { ok: false, status: res.status, detail: typeof body?.detail === "string" ? body.detail : undefined };
   } catch {
     return { ok: false, status: 0 };
