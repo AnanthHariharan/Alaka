@@ -260,7 +260,7 @@ kbd { font: 600 .7rem/1 var(--sans); border: 1px solid currentColor; border-radi
 .worth { padding: 22px 24px 16px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 20px; align-items: end; }
 .worth .k, .pair .k { font-size: .9rem; font-weight: 500; color: var(--muted); }
 .worth .v { font: 400 2.9rem/1.1 var(--display); letter-spacing: -.015em; margin-top: 4px; }
-.delta { display: inline-flex; gap: 5px; align-items: center; margin-top: 8px; font-size: .88rem; font-weight: 500; color: var(--accent-ink); background: var(--tint); border-radius: 999px; padding: 2px 10px; }
+.delta { display: inline-flex; white-space: nowrap; gap: 5px; align-items: center; margin-top: 8px; font-size: .88rem; font-weight: 500; color: var(--accent-ink); background: var(--tint); border-radius: 999px; padding: 2px 10px; }
 .delta.down { color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); }
 .delta.flat { color: var(--muted); background: color-mix(in srgb, var(--rule) 22%, transparent); }
 .spark { width: min(260px, 100%); height: 84px; }
@@ -501,8 +501,13 @@ details.history summary { cursor: pointer; font-size: .88rem; color: var(--muted
 details.history ul { list-style: none; margin: 8px 0 0; padding: 0; font-size: .86rem; display: grid; gap: 4px; }
 details.history li { display: flex; justify-content: space-between; gap: 10px; color: var(--muted); }
 
+/* Two-column pages stack before their columns get cramped. The sidebar takes ~330px of the window, so a 1280px
+   window leaves ~950px of content: below that the side column would squeeze its text into a sliver. */
+@media (max-width: 1280px) {
+  .ov, .ledger { grid-template-columns: minmax(0, 1fr); }
+}
 @media (max-width: 1000px) {
-  .ov, .inbox, .ledger { grid-template-columns: minmax(0, 1fr); }
+  .inbox { grid-template-columns: minmax(0, 1fr); }
   .queue { display: none; }
 }
 
