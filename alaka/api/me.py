@@ -13,4 +13,4 @@ def me(user_id: int = Depends(get_current_user_id), engine=Depends(get_engine)):
     means Google knows them but they are not on the invite list."""
     with Session(engine) as s:
         u = s.get(User, user_id)
-        return {"id": u.id, "email": u.email, "name": u.name}
+        return {"id": u.id, "email": u.email, "name": u.name, "is_admin": bool(u.is_admin)}

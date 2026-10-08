@@ -108,3 +108,12 @@ Built behind a build flag. **`VITE_AUTH=supabase` turns real sign-in on**; witho
 - Possible hardening: bind the Supabase user id to the users row on first sign-in (today the email is the identity).
 - After a real Google round trip the visitor lands on `/`, not the page they first asked for (the app only remembers it
   across the in-app redirect).
+
+# Admin: who the platform's people are
+
+`users.is_admin` (set by migration for ananthhariharan1@gmail.com only; no endpoint can change it).
+`GET /api/admin/users` (admin only, otherwise `403 admin_only`) returns, per person: id, name, email, joined, is_admin, is_you,
+number of linked banks, how many need attention, last sync time. Never balances, transactions or bank names; a test pins the
+exact field list. It reads aggregates through a Core connection on purpose (it must count across everyone, which the
+per-person session hooks forbid) and nothing else does. `GET /api/me` now includes `is_admin` so the browser can show the page.
+To make someone else an admin: a deliberate SQL `update users set is_admin = true ...` on the database.

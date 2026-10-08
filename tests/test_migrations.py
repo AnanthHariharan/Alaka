@@ -76,7 +76,9 @@ def _owner_migration_flow(eng):
         for t in ("items", "accounts", "transactions", "rules", "budgets"):
             assert tuple(conn.execute(text(f"select count(*), min(owner_id), max(owner_id) from {t}")).one()) == (1, 1, 1), t
         assert conn.execute(text("select category, monthly_cents from budgets")).all() == [("housing", 150000)]
+        assert conn.execute(text("select email from users where is_admin")).all() == [("ananthhariharan1@gmail.com",)]   # only the owner
         conn.execute(text("insert into users (email, name) values ('b@example.test', 'B')"))           # the next person gets id 2
+        assert conn.execute(text("select is_admin from users where email = 'b@example.test'")).scalar() in (False, 0)   # nobody else by default
         assert conn.execute(text("select max(id) from users")).scalar() == 2
         conn.execute(text("insert into budgets (owner_id, category, monthly_cents) values (2, 'housing', 1)"))   # same category, other person
 
