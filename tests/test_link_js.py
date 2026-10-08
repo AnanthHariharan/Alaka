@@ -33,6 +33,25 @@ out.returning = L.plaidConfig({ token: "t1" }, href, true, h);
 out.freshHasHandler = out.fresh.onSuccess === h.onSuccess;
 out.planNew = L.successPlan({ token: "t", mode: "new" });
 out.planReconnect = L.successPlan({ token: "t", mode: "reconnect", itemId: 9 });
+
+const KEY = L.SESSION_KEY;
+const put = (v) => { const st = store(); st.setItem(KEY, typeof v === "string" ? v : JSON.stringify(v)); return st; };
+const NOW = 1_800_000_000;
+out.key = KEY;
+out.valid = L.readSession(put({ access_token: "jwt.abc", refresh_token: "r", expires_at: NOW + 3000 }), NOW);
+out.noExpiryField = L.readSession(put({ access_token: "jwt.abc" }), NOW);
+out.expired = L.readSession(put({ access_token: "jwt.abc", expires_at: NOW - 5 }), NOW);
+out.aboutToLapse = L.readSession(put({ access_token: "jwt.abc", expires_at: NOW + 10 }), NOW);
+out.absent = L.readSession(store(), NOW);
+out.garbage = L.readSession(put("{nope"), NOW);
+out.passNoToken = L.readSession(put({ expires_at: NOW + 3000 }), NOW);
+out.passEmptyToken = L.readSession(put({ access_token: "", expires_at: NOW + 3000 }), NOW);
+out.hdrWith = L.authHeaders("jwt.abc");
+out.hdrWithout = L.authHeaders(null);
+out.n401 = L.signInNotice(401, "session_expired");
+out.n403 = L.signInNotice(403, "not_invited");
+out.n403other = L.signInNotice(403, "blocked");
+out.n500 = L.signInNotice(500, "x");
 console.log(JSON.stringify(out));
 """
 
@@ -68,3 +87,35 @@ def test_returning_passes_the_full_redirect_url_to_plaid_and_fresh_does_not():
 def test_success_plan_distinguishes_new_link_from_reconnect():
     o = run()
     assert o["planNew"] == {"action": "exchange"} and o["planReconnect"] == {"action": "refresh", "itemId": 9}
+
+
+def test_reads_the_pass_supabase_js_keeps_in_local_storage():
+    o = run()
+    assert o["key"] == "sb-fnzgdlutmoqerojzyvqg-auth-token"
+    assert o["valid"] == {"token": "jwt.abc"}
+    assert o["noExpiryField"] == {"token": "jwt.abc"}
+
+
+def test_a_lapsed_or_nearly_lapsed_pass_is_not_used_and_says_expired():
+    o = run()
+    assert o["expired"] == {"token": None, "reason": "expired"}
+    assert o["aboutToLapse"] == {"token": None, "reason": "expired"}
+
+
+def test_no_usable_pass_is_missing_never_fatal():
+    o = run()
+    for k in ("absent", "garbage", "passNoToken", "passEmptyToken"):
+        assert o[k] == {"token": None, "reason": "missing"}, k
+
+
+def test_bearer_header_only_when_there_is_a_pass():
+    o = run()
+    assert o["hdrWith"] == {"authorization": "Bearer jwt.abc"}
+    assert o["hdrWithout"] == {}
+
+
+def test_sign_in_problems_become_calm_lines():
+    o = run()
+    assert o["n401"] == {"text": "Your sign-in has ended.", "needsApp": True}
+    assert o["n403"]["needsApp"] is False and "invitation list" in o["n403"]["text"]
+    assert o["n403other"] is None and o["n500"] is None
