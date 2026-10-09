@@ -703,6 +703,28 @@ def backup_create(out: str = typer.Option(..., help="Output file, e.g. alaka-202
     typer.echo(f"{out}: {summary['rows']} rows in {len(summary['tables'])} tables, {len(blob):,} bytes, schema {summary['alembic_revision']}")
 
 
+@backup_app.command("make-role")
+def backup_make_role(database: str = typer.Option(..., help="The OWNER database URL (direct), or env:NAME"),
+                     role: str = typer.Option("alaka_backup", help="Name of the read-only login to create or reset"),
+                     clipboard: bool = typer.Option(False, "--clipboard", help="Put the new connection URL on the clipboard (macOS). The URL is never printed.")):
+    """Create (or reset the password of) a READ-ONLY database login for the nightly backup job, and copy its connection
+    string to the clipboard so you can paste it into the GitHub secret BACKUP_DATABASE_URL. Never prints the password."""
+    import subprocess
+
+    from alaka.core.backup import BackupError, make_readonly_role
+    from alaka.core.db import make_engine
+
+    if not clipboard:
+        typer.echo("STOPPED: the connection string is never printed; add --clipboard (macOS) to receive it."); raise typer.Exit(2)
+    try:
+        url = make_readonly_role(make_engine(_resolve_url(database)), role)
+    except BackupError as e:
+        typer.echo(f"STOPPED: {e}"); raise typer.Exit(1)
+    subprocess.run(["pbcopy"], input=url.encode(), check=True)
+    typer.echo(f"Read-only login '{role}' is ready (it can read, and cannot write or create anything: checked).")
+    typer.echo("Its connection string is on your clipboard: paste it into the GitHub secret BACKUP_DATABASE_URL, then clear the clipboard (pbcopy < /dev/null).")
+
+
 @backup_app.command("freshness")
 def backup_freshness(database: str = typer.Option(None, help="Database URL or env:NAME (default: the configured database)"),
                      max_hours: float = typer.Option(36, help="Fail if the last completed sync is older than this")):

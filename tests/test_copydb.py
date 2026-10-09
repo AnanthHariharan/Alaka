@@ -21,7 +21,8 @@ def sqlite_engine():
 
 
 def seed(e):
-    s = sessionmaker(e)()
+    from alaka.core import scope
+    s = scope.bind(sessionmaker(e)(), 1)   # explicit, so this works with or without the default-test-user hook
     s.add(models.User(id=1, email="one@example.test", name="Test One")); s.flush()
     s.add(models.Item(id=1, plaid_item_id="i", institution_name="Chase", access_token_enc=b"\x00\x01sealed", status="healthy",
                       last_synced_at=datetime(2026, 10, 5, 8, 59, 1, 123456)))

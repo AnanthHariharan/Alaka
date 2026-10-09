@@ -165,3 +165,55 @@ def test_backup_from_postgres_restores_into_sqlite_and_back_into_postgres(keys):
     t = models.Transaction(plaid_transaction_id="n", account_id=1, posted_date=date(2026, 4, 1), amount_cents=-1, description="n")
     s.add(t); s.commit()
     assert t.id == 10                                                                # sequences moved past restored ids
+
+
+@pytest.mark.skipif(not PG, reason="needs ALAKA_TEST_DATABASE_URL (Postgres)")
+def test_readonly_role_can_back_up_but_cannot_change_anything(keys):
+    from sqlalchemy import create_engine, text
+    from sqlalchemy.pool import NullPool
+
+    from alaka.core.backup import BackupError, make_readonly_role
+    secret, public = keys
+    pg = fresh_engine(seed_user=False)
+    sqlite_src = sqlite_engine(); seed(sqlite_src)
+    from alaka.core.copydb import copy_database
+    copy_database(sqlite_src, pg, check_schema=False)
+    url = make_readonly_role(pg, "alaka_backup_test")
+    try:
+        ro = create_engine(url, poolclass=NullPool)
+        blob, summary = create_backup(ro, [public])                                  # the nightly job works with only SELECT
+        assert restore_test(blob, secret)["rows"] == summary["rows"]
+        for stmt in ("delete from transactions", "update users set name = 'x'", "drop table links", "create table t (i int)",
+                     "insert into rules (merchant_pattern, owner_id) values ('x', 1)"):
+            with pytest.raises(Exception):
+                with ro.begin() as c:
+                    c.execute(text(stmt))
+        assert make_readonly_role(pg, "alaka_backup_test") != url                    # running it again rotates the password
+        with pytest.raises(BackupError):
+            make_readonly_role(pg, "Robert'); drop table users;--")                  # role names are validated, not interpolated blindly
+    finally:
+        with pg.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
+            c.exec_driver_sql('DROP OWNED BY "alaka_backup_test"'); c.exec_driver_sql('DROP ROLE "alaka_backup_test"')
+
+
+def test_make_role_refuses_to_print_or_run_without_clipboard():
+    from typer.testing import CliRunner
+
+    from alaka.cli import app
+    r = CliRunner().invoke(app, ["backup", "make-role", "--database", "sqlite://"])
+    assert r.exit_code == 2 and "never printed" in r.output
+
+
+@pytest.mark.no_default_user
+def test_backup_restore_and_copy_work_with_no_person_at_all(keys):
+    """Disaster recovery runs with no signed-in person. These tools work on whole databases, so they must never need one.
+    (A ScopeError here once slipped past the suite because tests quietly gave every session a default user.)"""
+    secret, public = keys
+    src = sqlite_engine(); seed(src)
+    blob, summary = create_backup(src, [public])
+    assert restore_test(blob, secret)["rows"] == summary["rows"]              # decrypt, rebuild, verify
+    target = sqlite_engine()
+    rep = restore(blob, secret, target)                                       # into an empty database
+    assert rep["rows"] == summary["rows"]
+    from alaka.core.copydb import copy_database
+    assert copy_database(src, sqlite_engine(), check_schema=False)["verification"]["tables_identical"] == len(Base.metadata.tables)

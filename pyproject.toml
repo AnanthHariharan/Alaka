@@ -40,4 +40,5 @@ entrypoint = "alaka.api.main:app"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["live: opt-in live smoke test hitting a real external service (set ALAKA_LIVE=1)"]
+markers = ["live: opt-in live smoke test hitting a real external service (set ALAKA_LIVE=1)",
+           "no_default_user: run without the default test person, as the whole-database admin tools really run"]

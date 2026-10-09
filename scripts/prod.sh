@@ -7,6 +7,7 @@
 #   scripts/prod.sh upgrade                    apply database migrations to production (asks first)
 #   scripts/prod.sh users                      list people (read only)
 #   scripts/prod.sh user-add EMAIL "NAME"      invite a person (asks first)
+#   scripts/prod.sh backup-role                create the READ-ONLY login for nightly backups; its URL goes to the clipboard (asks first)
 #   scripts/prod.sh probe                      the stranger probe against https://alaka.hariharan.uk
 #   scripts/prod.sh run <alaka arguments...>   anything else, e.g. `run user list`   (asks first)
 #
@@ -17,7 +18,7 @@ SERVICE="alaka-neon-direct"
 SITE="https://alaka.hariharan.uk"
 cd "$(dirname "$0")/.." || exit 1
 
-usage() { sed -n '2,13p' "$SELF" | sed 's/^# \{0,1\}//'; exit 2; }
+usage() { sed -n '2,14p' "$SELF" | sed 's/^# \{0,1\}//'; exit 2; }
 
 fetch() {
   command -v security >/dev/null || { echo "This needs the macOS Keychain (the 'security' tool)." >&2; exit 1; }
@@ -52,6 +53,10 @@ case "${1:-}" in
     confirm user add "$2" "$3"
     ALAKA_DATABASE_URL="$(fetch)" || exit 1; export ALAKA_DATABASE_URL
     uv run alaka user add "$2" "$3" ;;
+  backup-role)
+    confirm backup make-role
+    ALAKA_DATABASE_URL="$(fetch)" || exit 1; export ALAKA_DATABASE_URL
+    uv run alaka backup make-role --database env:ALAKA_DATABASE_URL --clipboard ;;
   probe)
     uv run alaka staging probe "$SITE" --app-auth ;;
   run)
