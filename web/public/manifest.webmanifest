@@ -3,7 +3,7 @@
   "name": "alakā",
   "short_name": "alakā",
   "description": "All your accounts, balanced in one quiet ledger.",
-  "start_url": "/",
+  "start_url": "/overview",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",

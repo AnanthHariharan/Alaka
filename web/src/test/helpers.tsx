@@ -29,7 +29,7 @@ export function mockApi(routes: Record<string, Handler>) {
   return calls;
 }
 
-export function renderPage(ui: ReactElement, route = "/") {
+export function renderPage(ui: ReactElement, route = "/overview") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 0 }, mutations: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>

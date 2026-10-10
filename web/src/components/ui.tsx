@@ -77,5 +77,5 @@ export function Table({ children }: { children: ReactNode }) {
 }
 
 export function NotFound() {
-  return <p>Page not found. <Link to="/">Back to the overview</Link></p>;
+  return <p>Page not found. <Link to="/overview">Back to the overview</Link></p>;
 }
