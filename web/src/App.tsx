@@ -4,6 +4,7 @@ import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-route
 import { api } from "./api";
 import { useAuth } from "./auth";
 import { Loading, NotFound } from "./components/ui";
+import Landing from "./pages/Landing";
 import Overview from "./pages/Overview";
 import SignIn from "./pages/SignIn";
 import { timeAgo } from "./format";
@@ -42,13 +43,16 @@ function Moved({ to }: { to: string }) {
   return <Navigate to={{ pathname: to, search }} replace />;
 }
 
-/** The entry page lives outside the shell, so a signed-out visitor never triggers a data query. */
+/** The landing and entry pages live outside the shell, so a signed-out visitor never triggers a data query. */
 export default function App() {
   const auth = useAuth();
   const location = useLocation();
   if (location.pathname === "/sign-in") return <SignIn />;
+  if (location.pathname === "/welcome") return <Landing />;
   if (auth.status === "loading") return <Loading />;
   if (auth.status === "signedOut") {
+    // The front door: a signed-out visit to the home address shows what alakā is. Deeper links go straight to sign-in.
+    if (location.pathname === "/") return <Landing />;
     return <Navigate to="/sign-in" replace state={{ from: location.pathname + location.search + location.hash }} />;
   }
   return <Shell />;

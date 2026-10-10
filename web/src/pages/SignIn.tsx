@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Navigate, useLocation, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { useAuth, type AuthProblem } from "../auth";
 import { Loading } from "../components/ui";
 
@@ -66,8 +66,7 @@ export default function SignIn() {
   return (
     <main className="entry">
       <div className="entry-sheet">
-        {/* The logo goes here once it exists. */}
-        <div className="entry-logo" />
+        <div className="entry-logo"><span className="emblem entry-emblem" aria-hidden="true" /></div>
         <p className="entry-name">alakā</p>
         <hr className="entry-rule" />
         <h1>Sign in</h1>
@@ -79,6 +78,7 @@ export default function SignIn() {
           <span className="google-tile"><GoogleG /></span>
           {busy ? "Signing in…" : problem ? BUTTON[problem] : "Sign in with Google"}
         </button>
+        <p className="entry-about"><Link to="/welcome">What is alakā?</Link></p>
       </div>
     </main>
   );

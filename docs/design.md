@@ -15,3 +15,28 @@ Both faces are rooted in Indian type design, part of the alakā story.
 - The bank-connection page (`alaka/api/static/link.html`) sits outside the Vite build. It carries its own copies in `alaka/api/static/fonts/` (OFL licences included) and must be kept in step with `styles.css`.
 
 History: Garamond, then Imbue with Young Serif, then Gloock with Schibsted Grotesk, then Martel with Anek Latin, then Tiro Devanagari Hindi with Anek Latin.
+
+## Logo
+
+The emblem (`web/src/assets/emblem.png`) is the line-art lotus from `alaka-icon.png`, cropped and scaled to 720px tall. It is
+black lines on transparency, so the page uses it as a CSS mask and fills it from the tokens (`.emblem` in `styles.css`):
+emerald by default, gold for ornament, a gold-foil gradient on the landing page. One file serves both themes. At favicon
+size the engraving turns to mush, so the favicon stays the placeholder until a simplified mark exists.
+
+## Landing page
+
+Signed-out visitors at `/` see the landing page (`web/src/pages/Landing.tsx`); anyone can open it at `/welcome`. Deeper
+links still go straight to sign-in, and the page makes no API calls. Layout is an open ledger: text on the left page,
+a screenshot of the Overview on the right page with the emblem as a watermark, a spine shadow between them. Below that,
+"How it works" and a two-column "It can / It cannot" ledger. Screenshots of the page are in `docs/landing-page/`.
+
+The Overview screenshots (`web/src/assets/overview-light.webp`, `overview-dark.webp`) show an invented household, never
+real data. To retake them:
+
+```bash
+uv run python scripts/demo_db.py /tmp/alaka-demo.db
+ALAKA_DATABASE_URL=sqlite:////tmp/alaka-demo.db ALAKA_USER_EMAIL=demo@example.com uv run alaka serve
+```
+
+Then run `npm run dev` in `web/` and capture `http://localhost:5173/` at 1280 × 800, 2× scale, once per theme, and save each
+as a 1600 × 1000 WebP.

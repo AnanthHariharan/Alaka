@@ -570,7 +570,7 @@ details.history li { display: flex; justify-content: space-between; gap: 10px; c
   /* a second, gold hairline inside the edge, like the frame of a ledger page */
   box-shadow: var(--shadow), inset 0 0 0 5px var(--panel), inset 0 0 0 6px var(--gold);
 }
-.entry-logo:empty { display: none; } /* reserved for the logo; takes no room until it exists */
+.entry-emblem { width: 40px; margin-bottom: 18px; background: var(--gold); }
 .entry-name { font: 400 2.75rem/1 var(--display); letter-spacing: -.01em; margin: 0; color: var(--fg); }
 .entry-rule { border: 0; height: 4px; margin: 22px 0 26px; border-top: 1px solid var(--gold); border-bottom: 1px solid var(--gold); } /* the double rule of a ledger heading */
 .entry h1 { font: 400 1.5rem/1.25 var(--display); }
@@ -581,6 +581,7 @@ details.history li { display: flex; justify-content: space-between; gap: 10px; c
 .entry-notice strong { display: block; font-weight: 600; }
 .entry-notice p:not(.entry-problem) strong { color: var(--fg); }
 .google-btn { width: 100%; margin-top: 24px; padding: 10px 16px 10px 12px; font-size: 1rem; font-weight: 600; display: flex; align-items: center; justify-content: center; gap: 12px; }
+.entry-about { margin: 18px 0 0; text-align: center; font-size: .92rem; }
 .google-btn:disabled { opacity: .78; cursor: progress; }
 .google-tile { display: grid; place-items: center; width: 28px; height: 28px; background: #fff; border-radius: 3px; flex: none; }
 .google-g { width: 18px; height: 18px; }
@@ -588,6 +589,92 @@ details.history li { display: flex; justify-content: space-between; gap: 10px; c
   .entry { place-items: start stretch; padding: 24px 16px; }
   .entry-sheet { padding: 28px 22px 26px; max-width: none; }
   .entry-name { font-size: 2.35rem; }
+}
+
+/* ---------- landing (signed out): an open ledger, text on the left page, the app on the right ---------- */
+/* The emblem is one line-art PNG used as a mask, so it takes any colour from the tokens. */
+.emblem {
+  display: block; aspect-ratio: 995 / 1355; background: var(--accent);
+  -webkit-mask: url("./assets/emblem.png") center / contain no-repeat; mask: url("./assets/emblem.png") center / contain no-repeat;
+}
+.emblem.foil {
+  background: linear-gradient(115deg, color-mix(in srgb, var(--gold) 70%, var(--fg)) 0%, var(--gold) 30%, color-mix(in srgb, var(--gold) 55%, #fff) 46%, var(--gold) 58%, color-mix(in srgb, var(--gold) 70%, var(--fg)) 100%);
+  background-size: 260% 100%; background-position: 100% 0;
+}
+.landing { position: relative; z-index: 1; min-height: 100%; display: flex; flex-direction: column; }
+.landing main { flex: 1; padding: 0; max-width: none; } /* undo the app shell's main column */
+.lp-nav {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  height: 68px; padding-inline: clamp(16px, 4vw, 48px); border-bottom: 1px solid var(--line);
+}
+.lp-brand { display: flex; align-items: center; gap: 10px; font: 400 1.6rem/1 var(--display); color: var(--fg); text-decoration: none; }
+.lp-brand .emblem { width: 24px; }
+.lp-nav nav { display: flex; align-items: center; gap: 26px; }
+.lp-link { color: var(--muted); text-decoration: none; font-size: .95rem; }
+.lp-link:hover { color: var(--accent-ink); }
+
+.folio { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); position: relative; border-bottom: 1px solid var(--line); }
+/* the spine of the open book */
+.folio::after {
+  content: ""; position: absolute; inset-block: 0; left: calc(5 / 11 * 100%); width: 30px; transform: translateX(-50%); pointer-events: none;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--fg) 7%, transparent) 50%, transparent);
+}
+.folio-text { padding: clamp(48px, 8vw, 96px) clamp(16px, 4vw, 56px); display: grid; gap: 24px; align-content: center; }
+.folio-text h1 { font-size: clamp(2.2rem, 3.7vw, 3.2rem); line-height: 1.08; text-wrap: balance; }
+.folio-text p { margin: 0; color: var(--muted); font-size: 1.12rem; max-width: 36ch; }
+.folio-ctas { display: flex; align-items: center; gap: 26px; flex-wrap: wrap; }
+.btn.lp-cta { font-size: 1rem; padding: 12px 24px; }
+.lp-quiet { font-weight: 500; }
+.folio-plate-side { position: relative; overflow: hidden; background: var(--panel); padding: clamp(32px, 5vw, 64px) clamp(16px, 3.5vw, 48px); display: grid; align-content: center; }
+.folio-mark { position: absolute; width: 78%; right: -18%; top: 50%; transform: translateY(-50%); opacity: .1; pointer-events: none; }
+/* a plate tipped into the book: hairline border, a second hairline just outside it */
+.plate { position: relative; margin: 6px; border: 1px solid var(--rule); outline: 1px solid var(--line); outline-offset: 6px; background: var(--bg); box-shadow: var(--shadow); }
+.plate img { display: block; width: 100%; height: auto; }
+
+.lp-how, .lp-ledger { padding: clamp(48px, 7vw, 80px) clamp(16px, 4vw, 56px); max-width: 1180px; width: 100%; margin-inline: auto; }
+.lp-how h2, .lp-ledger h2 { font-size: 1.85rem; margin: 0 0 26px; }
+.lp-how h2::after, .lp-ledger h2::after { display: none; }
+.lp-how ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); counter-reset: step; border-top: 1px solid var(--rule); }
+.lp-how li { counter-increment: step; padding: 18px 24px 4px 0; display: grid; gap: 6px; align-content: start; }
+.lp-how li + li { padding-left: 24px; border-left: 1px solid var(--line); }
+.lp-how h3 { margin: 0; font: 400 1.25rem/1.25 var(--display); display: flex; gap: 10px; align-items: baseline; }
+.lp-how h3::before { content: counter(step); color: var(--accent-ink); font-size: 1rem; }
+.lp-how p { margin: 0; color: var(--muted); }
+.lp-ledger { padding-top: 0; }
+.lp-table { display: grid; grid-template-columns: 1fr 1fr; border-top: 2px solid var(--fg); border-bottom: 1px solid var(--fg); }
+.lp-col { padding: 14px 22px 22px; display: grid; gap: 14px; align-content: start; }
+.lp-col:first-child { padding-left: 0; }
+.lp-col + .lp-col { border-left: 1px solid var(--rule); }
+.lp-col h3 { margin: 0; font: 400 1.2rem/1.3 var(--display); padding-bottom: 8px; border-bottom: 1px solid var(--rule); }
+.lp-col p { margin: 0; font-weight: 500; }
+.lp-col small { display: block; color: var(--muted); font-size: .9rem; font-weight: 400; }
+.lp-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 22px clamp(16px, 4vw, 56px); border-top: 1px solid var(--line); color: var(--muted); font-size: .9rem; }
+.lp-foot .emblem { width: 16px; background: var(--gold); }
+.lp-foot p { margin: 0; flex: 1; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .emblem.foil { transition: background-position 1.4s cubic-bezier(.16, 1, .3, 1); }
+  .folio:hover .emblem.foil { background-position: 0 0; }
+  .folio-text > * { animation: lp-rise .8s cubic-bezier(.16, 1, .3, 1) both; }
+  .folio-text > :nth-child(2) { animation-delay: .1s; }
+  .folio-text > :nth-child(3) { animation-delay: .2s; }
+  .plate { animation: lp-rise 1s cubic-bezier(.16, 1, .3, 1) .15s both; }
+}
+@keyframes lp-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+@media (max-width: 860px) {
+  .folio { grid-template-columns: 1fr; }
+  .folio::after { display: none; }
+  .folio-mark { width: 70%; right: -22%; }
+  .lp-how ol { grid-template-columns: 1fr; }
+  .lp-how li, .lp-how li + li { padding: 16px 0 14px; border-left: 0; }
+  .lp-how li + li { border-top: 1px solid var(--line); }
+}
+@media (max-width: 560px) {
+  .lp-link { display: none; }
+  .lp-table { grid-template-columns: 1fr; }
+  .lp-col, .lp-col:first-child { padding-inline: 0; }
+  .lp-col + .lp-col { border-left: 0; border-top: 1px solid var(--rule); }
 }
 
 /* ---------- people (owner only): a plain register ---------- */
