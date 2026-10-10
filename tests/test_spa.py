@@ -79,3 +79,31 @@ def test_without_a_build_the_api_still_works_and_other_paths_404(tmp_path):
 def test_reserved_server_paths_404_in_production_rather_than_returning_the_app(dist, path):
     r = client(dist, env="production").get(path)
     assert r.status_code == 404 and "root" not in r.text
+
+
+@pytest.fixture
+def pwa_dist(dist):
+    (dist / "sw.js").write_text("self.addEventListener('fetch', () => {})")
+    (dist / "manifest.webmanifest").write_text('{"name": "alaka"}')
+    (dist / "icons").mkdir()
+    (dist / "icons" / "icon-192.png").write_bytes(b"\x89PNG fake")
+    return dist
+
+
+@pytest.mark.parametrize("path, media", [("/sw.js", "text/javascript"), ("/manifest.webmanifest", "application/manifest+json"),
+                                         ("/icons/icon-192.png", "image/png")])
+def test_installable_app_files_are_served_as_themselves_and_always_revalidated(pwa_dist, path, media):
+    r = client(pwa_dist).get(path)
+    assert r.status_code == 200 and r.headers["content-type"].startswith(media) and 'id="root"' not in r.text
+    assert r.headers["cache-control"] == "no-cache"
+
+
+@pytest.mark.parametrize("path", ["/sw.js", "/manifest.webmanifest", "/icons/missing.png"])
+def test_missing_installable_app_files_404_instead_of_returning_the_app_page(dist, path):
+    assert client(dist).get(path).status_code == 404
+
+
+@pytest.mark.parametrize("path", ["/icons/../index.html", "/icons/sub/icon.png", "/icons/icon-192.txt"])
+def test_only_flat_png_icons_are_served_from_the_icons_folder(pwa_dist, path):
+    r = client(pwa_dist).get(path)
+    assert r.status_code in (200, 404) and not r.headers["content-type"].startswith("image/")

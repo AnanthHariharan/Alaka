@@ -1,9 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense, type ReactNode } from "react";
+import { lazy, Suspense, useSyncExternalStore, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { api } from "./api";
 import { useAuth } from "./auth";
-import { Loading, NotFound } from "./components/ui";
+import { Alert, Loading, NotFound } from "./components/ui";
 import Landing from "./pages/Landing";
 import Overview from "./pages/Overview";
 import SignIn from "./pages/SignIn";
@@ -58,6 +58,19 @@ export default function App() {
   return <Shell />;
 }
 
+function subscribeOnline(cb: () => void) {
+  window.addEventListener("online", cb);
+  window.addEventListener("offline", cb);
+  return () => { window.removeEventListener("online", cb); window.removeEventListener("offline", cb); };
+}
+
+/** The installed app can open with no connection. Say so, instead of leaving the page on its loading placeholders. */
+function OfflineNote() {
+  const online = useSyncExternalStore(subscribeOnline, () => navigator.onLine);
+  if (online) return null;
+  return <Alert kind="info">You're offline. Your figures will load as soon as you're connected again.</Alert>;
+}
+
 function Shell() {
   const count = useQuery({ queryKey: ["review-count"], queryFn: () => api.get<ReviewCount>("/api/review/count") });
   const overview = useQuery({ queryKey: ["overview"], queryFn: () => api.get<OverviewData>("/api/insights/overview") });
@@ -82,6 +95,7 @@ function Shell() {
         {sync ? <div className="nav-foot"><b>Updated {timeAgo(sync.finished_at)}</b>{sync.status === "ok" ? "Synced automatically each day" : "The last update didn't finish"}</div> : null}
       </nav>
       <main>
+        <OfflineNote />
         <Suspense fallback={<Loading />}>
         <Routes>
           <Route path="/" element={<Overview />} />
