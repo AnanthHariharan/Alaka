@@ -20,8 +20,10 @@ History: Garamond, then Imbue with Young Serif, then Gloock with Schibsted Grote
 
 The emblem (`web/src/assets/emblem.png`) is the line-art lotus from `alaka-icon.png`, cropped and scaled to 720px tall. It is
 black lines on transparency, so the page uses it as a CSS mask and fills it from the tokens (`.emblem` in `styles.css`):
-emerald by default, gold for ornament, a gold-foil gradient on the landing page. One file serves both themes. At favicon
-size the engraving turns to mush, so the favicon stays the placeholder until a simplified mark exists.
+emerald by default, gold for ornament, a gold-foil gradient on the landing page. One file serves both themes. The engraving
+turns to mush at favicon size, so the favicons use a filled silhouette of the emblem in gold on an emerald tile
+(`web/src/assets/favicon.ico`, `favicon-32.png`, `apple-touch-icon.png`). The 16 px image is a heavier cut, thickened and
+with the small holes filled, so it keeps its shape in a browser tab.
 
 ## Landing page
 
