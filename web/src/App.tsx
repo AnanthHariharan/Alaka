@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { lazy, Suspense, useSyncExternalStore, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { api } from "./api";
-import { useAuth } from "./auth";
+import { HOME_IN_APP, pendingDestination, useAuth } from "./auth";
 import { Alert, Loading, NotFound } from "./components/ui";
 import Landing from "./pages/Landing";
 import Overview from "./pages/Overview";
@@ -27,7 +27,7 @@ const ICONS = {
 };
 
 const NAV = [
-  { to: "/", label: "Overview", icon: ICONS.overview, end: true },
+  { to: HOME_IN_APP, label: "Overview", icon: ICONS.overview },
   { to: "/cash-flow", label: "Cash flow", icon: ICONS.cashflow },
   { to: "/wealth", label: "Wealth", icon: ICONS.wealth },
   { to: "/review", label: "Inbox", icon: ICONS.inbox, badge: true },
@@ -43,16 +43,18 @@ function Moved({ to }: { to: string }) {
   return <Navigate to={{ pathname: to, search }} replace />;
 }
 
-/** The landing and entry pages live outside the shell, so a signed-out visitor never triggers a data query. */
+/**
+ * One page per address: / is home, /sign-in signs in, /overview and the rest are the app.
+ * Home and sign-in live outside the shell, so a signed-out visitor never triggers a data query.
+ */
 export default function App() {
   const auth = useAuth();
   const location = useLocation();
   if (location.pathname === "/sign-in") return <SignIn />;
-  if (location.pathname === "/welcome") return <Landing />;
+  if (location.pathname === "/welcome") return <Navigate to="/" replace />; // the landing page's address before it moved to /
+  if (location.pathname === "/") return <Home />;
   if (auth.status === "loading") return <Loading />;
   if (auth.status === "signedOut") {
-    // The front door: a signed-out visit to the home address shows what alakā is. Deeper links go straight to sign-in.
-    if (location.pathname === "/") return <Landing />;
     return <Navigate to="/sign-in" replace state={{ from: location.pathname + location.search + location.hash }} />;
   }
   return <Shell />;
@@ -71,6 +73,15 @@ function OfflineNote() {
   return <Alert kind="info">You're offline. Your figures will load as soon as you're connected again.</Alert>;
 }
 
+/** Google sends people back to the root after sign-in. If a sign-in is under way, finish it; otherwise show home. */
+function Home() {
+  const auth = useAuth();
+  if (!pendingDestination()) return <Landing />;
+  if (auth.status === "loading") return <Loading />;
+  if (auth.status === "signedIn") return <Navigate to={pendingDestination(true) ?? HOME_IN_APP} replace />;
+  return <Navigate to="/sign-in" replace />; // it failed or was abandoned: the sign-in page explains which
+}
+
 function Shell() {
   const count = useQuery({ queryKey: ["review-count"], queryFn: () => api.get<ReviewCount>("/api/review/count") });
   const overview = useQuery({ queryKey: ["overview"], queryFn: () => api.get<OverviewData>("/api/insights/overview") });
@@ -79,13 +90,13 @@ function Shell() {
   return (
     <div className="layout">
       <header className="mobile-head">
-        <Link to="/" className="brand" aria-label="alakā, overview">alakā</Link>
+        <Link to={HOME_IN_APP} className="brand" aria-label="alakā, overview">alakā</Link>
         <NavLink to="/settings" className="settings-link" aria-label="Settings">{ICONS.settings}</NavLink>
       </header>
       <nav className="nav" aria-label="Main">
-        <Link to="/" className="brand" aria-label="alakā, overview">alakā</Link>
+        <Link to={HOME_IN_APP} className="brand" aria-label="alakā, overview">alakā</Link>
         {NAV.map((n) => (
-          <NavLink key={n.to} to={n.to} end={n.end} className="main-link">
+          <NavLink key={n.to} to={n.to} className="main-link">
             {n.icon}<span className="label">{n.label}</span>
             {n.badge && waiting > 0 ? <span className="badge" aria-label={`${waiting} waiting`}>{waiting}</span> : null}
           </NavLink>
@@ -98,7 +109,7 @@ function Shell() {
         <OfflineNote />
         <Suspense fallback={<Loading />}>
         <Routes>
-          <Route path="/" element={<Overview />} />
+          <Route path="/overview" element={<Overview />} />
           <Route path="/cash-flow/*" element={<CashFlow />} />
           <Route path="/wealth" element={<Wealth />} />
           <Route path="/review" element={<Review />} />

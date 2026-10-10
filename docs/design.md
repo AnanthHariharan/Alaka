@@ -25,10 +25,24 @@ turns to mush at favicon size, so the favicons use a filled silhouette of the em
 (`web/src/assets/favicon.ico`, `favicon-32.png`, `apple-touch-icon.png`). The 16 px image is a heavier cut, thickened and
 with the small holes filled, so it keeps its shape in a browser tab.
 
+## Addresses
+
+One page per address, and one way in:
+
+| Address | Page |
+|---|---|
+| `/` | Home, the landing page (`web/src/pages/Landing.tsx`). Signed out its button says Sign in; signed in, Open alakā. |
+| `/sign-in` | Sign in with Google. Already signed in: goes on to the app. |
+| `/overview` | The dashboard. Cash flow, Wealth, Inbox (`/review`) and Settings sit beside it. |
+
+Signed out, any app address goes to `/sign-in`, which remembers it. Google always returns people to `/` (the redirect
+URL Supabase allows), so when sign-in starts the page to open afterwards is noted in this tab's sessionStorage, and `/`
+forwards there once sign-in settles, or back to `/sign-in` if it failed. Signing out goes home. `/welcome`, the
+landing page's old address, redirects to `/`. The installed app starts at `/overview`.
+
 ## Landing page
 
-Signed-out visitors at `/` see the landing page (`web/src/pages/Landing.tsx`); anyone can open it at `/welcome`. Deeper
-links still go straight to sign-in, and the page makes no API calls. Layout is an open ledger: text on the left page,
+The landing page makes no API calls. Layout is an open ledger: text on the left page,
 a screenshot of the Overview on the right page with the emblem as a watermark, a spine shadow between them. Below that,
 "How it works" and a two-column "It can / It cannot" ledger. Screenshots of the page are in `docs/landing-page/`.
 

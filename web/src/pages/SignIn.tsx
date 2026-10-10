@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
-import { useAuth, type AuthProblem } from "../auth";
+import { HOME_IN_APP, pendingDestination, rememberDestination, useAuth, type AuthProblem } from "../auth";
 import { Loading } from "../components/ui";
 
 const COPY: Record<NonNullable<AuthProblem>, { lead: string; text: string; urgent: boolean }> = {
@@ -50,7 +50,8 @@ export default function SignIn() {
   if (!preview && auth.status === "signedIn") {
     const from = (state as { from?: string } | null)?.from;
     // Only ever return to a path inside the app.
-    return <Navigate to={from && from.startsWith("/") && !from.startsWith("//") ? from : "/"} replace />;
+    const fromOk = from && from.startsWith("/") && !from.startsWith("//") ? from : null;
+    return <Navigate to={pendingDestination(true) ?? fromOk ?? HOME_IN_APP} replace />;
   }
 
   const problem: AuthProblem = preview ? (preview === "busy" ? null : preview) : auth.problem;
@@ -60,6 +61,7 @@ export default function SignIn() {
   const start = async () => {
     if (busy) return;
     setPending(true);
+    rememberDestination((state as { from?: string } | null)?.from);
     try { await auth.signIn({ chooseAccount: problem === "not_invited" }); } finally { setPending(false); }
   };
 
@@ -78,7 +80,7 @@ export default function SignIn() {
           <span className="google-tile"><GoogleG /></span>
           {busy ? "Signing in…" : problem ? BUTTON[problem] : "Sign in with Google"}
         </button>
-        <p className="entry-about"><Link to="/welcome">What is alakā?</Link></p>
+        <p className="entry-about"><Link to="/">What is alakā?</Link></p>
       </div>
     </main>
   );

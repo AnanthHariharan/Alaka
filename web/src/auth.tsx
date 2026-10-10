@@ -175,6 +175,28 @@ function SupabaseAuthProvider({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
+/** Where signed-in people land by default. */
+export const HOME_IN_APP = "/overview";
+
+// Google always returns people to the site root (the redirect URL Supabase allows). So when sign-in starts, the page
+// to open afterwards is noted for this tab, and the root forwards there once the sign-in has settled.
+const DEST_KEY = "alaka.afterSignIn";
+const DEST_TTL_MS = 15 * 60 * 1000;
+const safePath = (p: unknown): p is string => typeof p === "string" && p.startsWith("/") && !p.startsWith("//");
+
+export function rememberDestination(path: string | undefined) {
+  try { sessionStorage.setItem(DEST_KEY, JSON.stringify({ path: safePath(path) ? path : HOME_IN_APP, at: Date.now() })); } catch { /* storage blocked: the root just shows home */ }
+}
+/** The noted page, if a sign-in started in this tab recently. `take` also forgets it. */
+export function pendingDestination(take = false): string | null {
+  try {
+    const raw = sessionStorage.getItem(DEST_KEY);
+    if (take) sessionStorage.removeItem(DEST_KEY);
+    const d = raw ? (JSON.parse(raw) as { path?: unknown; at?: unknown }) : null;
+    return d && safePath(d.path) && typeof d.at === "number" && Date.now() - d.at < DEST_TTL_MS ? d.path : null;
+  } catch { return null; }
+}
+
 /** For tests and the real provider's own tests: supply a fixed auth value. */
 export function AuthStub({ value, children }: { value: Auth; children: ReactNode }) {
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
