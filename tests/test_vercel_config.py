@@ -106,3 +106,10 @@ def test_vercelignore_blocks_private_files():
     ig = (ROOT / ".vercelignore").read_text()
     for needle in ("data/", "*.db", "*.age", "*.key", ".env"):
         assert needle in ig
+
+
+def test_service_worker_and_manifest_are_always_revalidated():
+    """A stale service worker would keep serving an old app; browsers re-check it only if the CDN lets them."""
+    rules = {r["source"]: {h["key"]: h["value"] for h in r["headers"]} for r in CFG["services"]["web"]["headers"]}
+    assert rules["/sw.js"]["Cache-Control"] == "no-cache"
+    assert rules["/manifest.webmanifest"]["Cache-Control"] == "no-cache"

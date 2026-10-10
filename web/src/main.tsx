@@ -20,6 +20,11 @@ const queryClient = new QueryClient({
   },
 });
 
+// Production only: the service worker makes alakā installable and caches its code (never data). See public/sw.js.
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => { void navigator.serviceWorker.register("/sw.js"); });
+}
+
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>

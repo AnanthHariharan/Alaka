@@ -59,3 +59,27 @@ describe("Landing page", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(LANDING);
   });
 });
+
+describe("Offline note", () => {
+  const goOnline = (on: boolean) => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(on);
+    window.dispatchEvent(new Event(on ? "online" : "offline"));
+  };
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it("shows when the app opens with no connection", () => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    renderApp(signedIn, "/");
+    expect(screen.getByText(/you're offline/i)).toBeInTheDocument();
+  });
+
+  it("appears when the connection drops and goes away when it returns", async () => {
+    const { act } = await import("@testing-library/react");
+    renderApp(signedIn, "/");
+    expect(screen.queryByText(/you're offline/i)).not.toBeInTheDocument();
+    act(() => goOnline(false));
+    expect(screen.getByText(/you're offline/i)).toBeInTheDocument();
+    act(() => goOnline(true));
+    expect(screen.queryByText(/you're offline/i)).not.toBeInTheDocument();
+  });
+});
