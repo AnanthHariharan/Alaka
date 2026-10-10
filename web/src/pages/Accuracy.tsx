@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { realAuthOn, useAuth } from "../auth";
 import { Async, PageHeader, Table } from "../components/ui";
@@ -29,6 +29,7 @@ function Bands({ title, rows }: { title: string; rows: Record<string, Acc> }) {
 /** Who is signed in (hidden while the build runs on the mock, which has no real person to show), and the owner's link. */
 function Account() {
   const auth = useAuth();
+  const navigate = useNavigate();
   if (auth.status !== "signedIn") return null;
   const { user } = auth;
   return (
@@ -37,7 +38,7 @@ function Account() {
         <>
           <h2>Signed in</h2>
           <p>{user.name !== user.email ? <><strong>{user.name}</strong> <span className="muted">{user.email}</span></> : <strong>{user.email}</strong>}</p>
-          <button type="button" className="secondary" onClick={() => void auth.signOut()}>Sign out</button>
+          <button type="button" className="secondary" onClick={() => { navigate("/", { replace: true }); void auth.signOut(); }}>Sign out</button>
         </>
       ) : null}
       {user.isAdmin ? <p><Link to="/settings/people">People</Link> <span className="muted">who has an account here</span></p> : null}

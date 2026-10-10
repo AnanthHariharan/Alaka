@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { Link } from "react-router-dom";
+import { HOME_IN_APP, useAuth } from "../auth";
 import shotDark from "../assets/overview-dark.webp";
 import shotLight from "../assets/overview-light.webp";
 
@@ -22,6 +23,9 @@ const STEPS = [
 
 /** The front door for signed-out visitors: what alakā is, what it can't do, and the way in. Makes no data requests. */
 export default function Landing() {
+  const auth = useAuth();
+  // One way in: signed out it leads to sign-in, signed in it opens the app.
+  const enter = auth.status === "signedIn" ? { to: HOME_IN_APP, label: "Open alakā" } : { to: "/sign-in", label: "Sign in" };
   useEffect(() => {
     const before = document.title;
     document.title = "alakā";
@@ -31,11 +35,11 @@ export default function Landing() {
   return (
     <div className="landing">
       <header className="lp-nav">
-        <Link to="/welcome" className="lp-brand" aria-label="alakā, home"><span className="emblem" aria-hidden="true" />alakā</Link>
+        <Link to="/" className="lp-brand" aria-label="alakā, home"><span className="emblem" aria-hidden="true" />alakā</Link>
         <nav aria-label="Page">
           <a href="#how" className="lp-link">How it works</a>
           <a href="#privacy" className="lp-link">Privacy</a>
-          <Link to="/sign-in" className="btn">Sign in</Link>
+          <Link to={enter.to} className="btn">{enter.label}</Link>
         </nav>
       </header>
 
@@ -45,7 +49,7 @@ export default function Landing() {
             <h1 id="lp-title">All your accounts, balanced in one quiet ledger</h1>
             <p>alakā reads your banks and cards each morning, sorts every transaction, and shows where you stand.</p>
             <div className="folio-ctas">
-              <Link to="/sign-in" className="btn lp-cta">Sign in</Link>
+              <Link to={enter.to} className="btn lp-cta">{enter.label}</Link>
               <a href="#privacy" className="lp-quiet">See what it can't do</a>
             </div>
           </div>
@@ -87,7 +91,7 @@ export default function Landing() {
       <footer className="lp-foot">
         <span className="emblem" aria-hidden="true" />
         <p>alakā is private and open by invitation only.</p>
-        <Link to="/sign-in">Sign in</Link>
+        <Link to={enter.to}>{enter.label}</Link>
       </footer>
     </div>
   );

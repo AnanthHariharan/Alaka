@@ -7,6 +7,7 @@ alakā can be added to a phone's home screen or installed on a computer, and it 
 - **Android (Chrome):** the menu, then Install app (or the prompt Chrome shows).
 - **Mac / PC (Chrome or Edge):** the install icon at the right of the address bar.
 
+The installed app opens at `/overview` (or the sign-in page, then the overview, if signed out).
 Pressing and holding the installed icon offers shortcuts to Inbox, Cash flow and Wealth (Android and desktop).
 
 ## What is stored on the device

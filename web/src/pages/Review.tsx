@@ -157,7 +157,7 @@ function Sorter({ list, options, audit, setAudit, undoMs }: { list: ReviewItem[]
                 <><h2>All sorted</h2><p>{audit ? "Thanks. Corrections also update the rules for next time." : `Your totals now include ${doneCount === 1 ? "this transaction" : `all ${doneCount} transactions`}.`}</p></>
               )}
               <div className="act center">
-                <Link className="btn" to="/">Back to Overview</Link>
+                <Link className="btn" to="/overview">Back to Overview</Link>
                 <button className="secondary" onClick={() => setAudit(!audit)}>{audit ? "Back to the queue" : "Spot-check past answers"}</button>
               </div>
             </div>
