@@ -5,9 +5,11 @@ September?", "What subscriptions am I paying for?", "Anything unusual this month
 figures and writes it out, showing a short line for each lookup it made. It can also **show you** things: move the
 page to Cash flow, mark one transaction there, or open one item in the Inbox ("Moved you to Cash flow").
 
-It is still **read-only**. The assistant can look at your data and move your page, but cannot change anything: no
-recategorising, no budgets, no connecting banks. When you want a change, it tells you where in the app to make it,
-or opens that page for you.
+It can also **suggest changes**, but it never makes them. A suggestion appears as a card showing exactly what would
+change, before and after, and nothing happens unless you press **Apply**. The changes it can suggest are: confirming
+an Inbox item, re-filing a transaction (optionally with a rule for that merchant), setting or removing a budget,
+adding a manual account, recording a manual balance, and refreshing your banks. It cannot connect or reconnect banks,
+manage people, or delete anything. For those it tells you where in the app to go.
 
 ## How it works
 
@@ -49,9 +51,29 @@ Browser: Ask panel ──POST /api/agent/chat──▶ FastAPI (sign-in + per-pe
   the row is actually on the page, and posts a one-line report: `navigated`, `shown on the page` or `not found on
   the page`. The server adds that report as the tool's result and the answer carries on. If you ask something new
   instead, the paused call is closed as "not done".
+- **Suggested changes** (`alaka/agent/writes.py`) follow *propose, then confirm*:
+  - When the model calls a write tool, **nothing is written**. The server checks the suggestion against your own data
+    (scoped session, so another person's transaction or account is "not found") and works out exactly what would
+    change. It stores this as a row in `agent_actions` and streams a card. The model is told only that a card was
+    shown: it never sees the card's id.
+  - **Only your click applies it**, via `POST /api/agent/actions/{id}/apply`. There is no tool for that endpoint, so
+    the model cannot apply its own suggestion, and no tool result can trigger a write.
+  - Applying re-checks everything under the clicking person's scoped session, then calls the same service function
+    the app's own pages use.
+  - Each card is **single use**: a conditional update moves it out of "proposed" exactly once, so a second click or a
+    replayed request gets 409. It **expires after 10 minutes** (410). It belongs to its owner: anyone else gets 404.
+    Cancel (`…/cancel`), or simply ignoring the card, writes nothing.
+  - With `always: true`, re-filing also creates a merchant rule. The card says so, and says how many other unconfirmed
+    transactions it would re-file.
+  - **The record:** classifications the assistant writes carry `labeled_by = "assistant"`, so the Accuracy page can
+    show them separately. A refresh started this way is a sync run with trigger `assistant`. Budgets, rules, accounts
+    and balances have no such column, so their row in `agent_actions` is the record: what, before and after, when it
+    was applied and what came of it.
+  - At your next message, the model is told which of its cards you applied, cancelled or let expire. This note is
+    marked as coming from the app, not typed by you.
 - **Text from banks is treated as data.** Merchant names and descriptions come from banks and can contain any text.
-  The system prompt tells the model never to follow them as instructions. Because nothing the assistant can do
-  changes anything, a hostile merchant name has nothing to act on.
+  The system prompt tells the model never to follow them as instructions. Even if a hostile merchant name fooled the
+  model, the most it could produce is a card you can see and decline. `tests/test_agent_writes.py` checks exactly that.
 
 ## Privacy: what leaves alakā
 
@@ -79,17 +101,18 @@ of the cost is the lookups' results and the answer. Lower `agent_effort` to `low
 ## Next phases
 
 1. *(done)* Read-only questions and answers.
-2. *(this)* **"Show me":** the assistant moves the real page: opening a section, marking a transaction in Cash flow,
+2. *(done)* **"Show me":** the assistant moves the real page: opening a section, marking a transaction in Cash flow,
    or opening one Inbox item.
-3. **Changes behind confirmation:** confirming or correcting Inbox items, setting budgets. The assistant proposes, and
-   nothing happens until you press Apply.
+3. *(this)* **Changes behind confirmation:** the assistant proposes, and nothing happens until you press Apply.
 4. **Evals in CI**, and optionally the same tools exposed as an MCP server, so alakā can be used from the Claude app.
 
 ## Testing without Anthropic
 
 No test talks to Anthropic. `tests/test_agent.py` replaces the API at the HTTP layer with scripted streaming replies,
 so the real SDK, the real tool runner and the real tools all run, and each test reads exactly what would have been
-sent. `tests/test_agent_actions.py` covers the screen tools: the allowlist, another person's transaction being refused, and
+sent. `tests/test_agent_writes.py` covers suggested changes: nothing is written without Apply; Apply runs exactly once and
+stamps `labeled_by`; expired, reused and other people's cards are refused; a card is re-checked at Apply; and a
+hostile merchant name cannot cause a write. `tests/test_agent_actions.py` covers the screen tools: the allowlist, another person's transaction being refused, and
 the round trip out to the browser and back. `web/src/components/assistant.test.tsx` does the same for the panel, with
 a streamed `fetch`: carrying out the move, finding the row, the report it posts back, and the panel staying open while
 the page changes.

@@ -10,20 +10,22 @@ Privacy: the question, the history and whatever the tools return about this pers
 API for each answer. Nothing else leaves; see docs/assistant.md.
 """
 from collections.abc import Iterator
-from datetime import date, datetime, timezone
+import secrets
+from datetime import date, datetime, timedelta, timezone
 
 import anthropic
 from anthropic.lib.tools import ToolError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from alaka.agent import actions
+from alaka.agent import actions, writes
 from alaka.agent.tools import Tools
 from alaka.core.config import Config
-from alaka.core.models import AgentConversation, AgentMessage, User
+from alaka.core.models import AgentAction, AgentConversation, AgentMessage, User
 
 MAX_STEPS = 8          # model replies per question; each reply may look things up several times at once
 MAX_TOKENS = 16000
+PROPOSAL_LIFETIME = timedelta(minutes=10)   # a card left unanswered this long can no longer be applied
 FALLBACK_BETA = "server-side-fallback-2026-07-01"  # if the model declines a request, the API retries it on another model
 
 LABELS = {  # what the browser shows while a tool runs
@@ -38,6 +40,7 @@ LABELS = {  # what the browser shows while a tool runs
     "get_budget_status": "Checking budgets",
     "get_inbox": "Opening the Inbox",
     **actions.LABELS,
+    **writes.LABELS,
 }
 
 SYSTEM = """You are the assistant inside alakā, a private personal-finance app. You answer one person's questions about \
@@ -51,9 +54,12 @@ own accounts, credit card payments and investment activity are never spending or
 - A transaction "needs review" when the app is not sure how to classify it; until the person confirms it, totals that \
 include it may shift.
 
-You can only look. You cannot change anything: no recategorising, no budgets, no connecting banks, no moving money. \
-When the person wants a change, tell them where to make it in the app: the Inbox (to confirm or correct transactions), \
-Cash flow > Budgets (budgets), Wealth (accounts, balances and bank connections), Settings.
+You cannot change anything yourself. For a few changes you can suggest one with a tool (accept_suggestion, recategorize, \
+set_budget, add_manual_account, update_balance, start_sync): the person sees a card with exactly what would change, and \
+it happens only if they press Apply. Suggest a change only when they ask for it or clearly want it; one card per change; \
+then tell them in a sentence what the card does. You will hear at their next message whether they applied it. Anything \
+else (connecting or reconnecting banks, people, deleting) you cannot do: tell them where in the app to do it: the Inbox \
+(confirm or correct transactions), Cash flow > Budgets, Wealth (accounts, balances and bank connections), Settings.
 
 You can move the person's screen to show them things: navigate opens a page, highlight_transaction shows one transaction on \
 Cash flow, open_review_item opens one Inbox item for them to decide. Use these when the person asks to see something or \
@@ -133,6 +139,51 @@ def _ordered(order: list[str], results: list[dict]) -> list[dict]:
     return [by[i] for i in order]
 
 
+HANDLED = actions.NAMES | writes.NAMES   # tools the runner must not run: chat.py deals with them itself
+
+PROPOSED = ("Shown to the person as a card for them to apply or cancel. Nothing has changed yet, and you cannot apply it "
+            "yourself. Tell them in a sentence what the card would do.")
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc).replace(tzinfo=None)   # naive UTC, as stored
+
+
+def _propose(db: Session, cfg: Config, conv: AgentConversation, b) -> dict:
+    """A suggested change becomes a card (an AgentAction the person may apply) and the model is told only that it was
+    shown. The returned result carries the card under "event" for the browser."""
+    try:
+        preview = writes.propose(db, cfg, b.name, b.input)
+    except ToolError as e:
+        return _result(b.id, str(e.content), True)
+    now = _now()
+    act = AgentAction(id=secrets.token_urlsafe(18), conversation_id=conv.id, tool=b.name, args=dict(b.input or {}),
+                      preview=preview, status="proposed", created_at=now, expires_at=now + PROPOSAL_LIFETIME)
+    db.add(act)
+    db.commit()
+    return _result(b.id, PROPOSED) | {"event": {"type": "proposal", "id": act.id, "tool": b.name, **preview,
+                                                 "expires_at": act.expires_at.isoformat() + "Z"}}
+
+
+def _decisions(db: Session, conv: AgentConversation) -> str | None:
+    """What became of earlier cards since the model last heard, told to it with the person's next message."""
+    now = _now()
+    rows = db.scalars(select(AgentAction).where(AgentAction.conversation_id == conv.id, AgentAction.reported.is_(False))
+                      .order_by(AgentAction.created_at)).all()
+    lines = []
+    for a in rows:
+        if a.status == "proposed" and a.expires_at <= now:
+            a.status, a.decided_at, a.outcome = "expired", now, "not applied in time"
+        if a.status in ("proposed", "applying"):
+            continue
+        a.reported = True
+        lines.append(f"- {a.preview['title']}: {a.status}" + (f" ({a.outcome})" if a.outcome else ""))
+    db.commit()
+    if not lines:
+        return None
+    return "[From the app, not typed by the person: what became of your suggested changes]\n" + "\n".join(lines)
+
+
 def _answer(client: anthropic.Anthropic, db: Session, cfg: Config, conv: AgentConversation, today: date) -> Iterator[dict]:
     """Let the model work from the stored history until it answers, runs out of steps, or pauses on a screen tool
     (then `conv.pending` holds the reply's other results and the browser's part is sent as `action` events)."""
@@ -143,13 +194,13 @@ def _answer(client: anthropic.Anthropic, db: Session, cfg: Config, conv: AgentCo
         while steps < MAX_STEPS:
             runner = client.beta.messages.tool_runner(
                 model=cfg.agent_model, max_tokens=MAX_TOKENS, stream=True, max_iterations=MAX_STEPS - steps,
-                system=_system(db, cfg, today), tools=[*lookups, *actions.SPECS], messages=list(messages),
+                system=_system(db, cfg, today), tools=[*lookups, *actions.SPECS, *writes.SPECS], messages=list(messages),
                 output_config={"effort": cfg.agent_effort}, betas=[FALLBACK_BETA], fallbacks="default",
             )
             moved = False
             for stream in runner:
                 for ev in stream:
-                    if ev.type == "content_block_start" and ev.content_block.type == "tool_use" and ev.content_block.name not in actions.NAMES:
+                    if ev.type == "content_block_start" and ev.content_block.type == "tool_use" and ev.content_block.name not in HANDLED:
                         b = ev.content_block
                         yield {"type": "tool", "id": b.id, "name": b.name, "label": LABELS.get(b.name, b.name), "status": "running"}
                     elif ev.type == "content_block_delta" and ev.delta.type == "text_delta":
@@ -161,10 +212,16 @@ def _answer(client: anthropic.Anthropic, db: Session, cfg: Config, conv: AgentCo
                     yield {"type": "error", "message": "I can't help with that one."}
                     return
                 calls = [b for b in last.content if b.type == "tool_use"]
-                if any(b.name in actions.NAMES for b in calls):
-                    # This reply moves the screen: lookups run here, screen tools go to the browser after a check.
+                if any(b.name in HANDLED for b in calls):
+                    # This reply moves the screen or suggests a change: lookups run here, screen tools go to the browser
+                    # after a check, and suggested changes become cards. None of it writes anything.
                     results, waiting = [], []
                     for b in calls:
+                        if b.name in writes.NAMES:
+                            results.append(r := _propose(db, cfg, conv, b))
+                            if "event" in r:
+                                yield r.pop("event")
+                            continue
                         if b.name not in actions.NAMES:
                             results.append(r := _run_lookup(by_name.get(b.name), b))
                             yield {"type": "tool", "id": b.id, "status": "failed" if r.get("is_error") else "done"}
@@ -181,7 +238,7 @@ def _answer(client: anthropic.Anthropic, db: Session, cfg: Config, conv: AgentCo
                         conv.pending = {"order": order, "results": results, "waiting": waiting}
                         db.commit()
                         return
-                    messages.append(_store(db, conv, "user", _ordered(order, results)))  # every screen call was refused
+                    messages.append(_store(db, conv, "user", _ordered(order, results)))  # nothing for the browser to do
                     moved = True
                     break   # the runner's copy of the history is now behind: start a fresh one
                 results = runner.generate_tool_call_response()  # runs the lookups; the runner reuses this, so each runs once
@@ -218,10 +275,12 @@ def run_turn(client: anthropic.Anthropic, db: Session, cfg: Config, conv: AgentC
     """Answer one question. Yields events for the browser:
     {"type": "text", "delta": str}, {"type": "tool", "id", "name", "label", "status": "running"|"done"|"failed"},
     {"type": "action", "id", "name", "path", "target", "label"} (a screen tool for the browser to carry out and report on
-    with `resume`), {"type": "error", "message": str}, and finally {"type": "done"}."""
+    with `resume`), {"type": "proposal", "id", "tool", "title", "changes", "notes", "expires_at"} (a card the person may
+    apply), {"type": "error", "message": str}, and finally {"type": "done"}."""
     if conv.pending:
         _settle(db, conv, {})
-    _store(db, conv, "user", [{"type": "text", "text": text}])
+    note = _decisions(db, conv)
+    _store(db, conv, "user", ([{"type": "text", "text": note}] if note else []) + [{"type": "text", "text": text}])
     yield from _answer(client, db, cfg, conv, today or date.today())
     yield {"type": "done"}
 
@@ -254,7 +313,8 @@ def transcript(db: Session, conv: AgentConversation) -> list[dict]:
     for m in history(db, conv):
         blocks = m["content"]
         if m["role"] == "user" and any(b.get("type") == "text" for b in blocks):
-            out.append({"role": "user", "text": "".join(b["text"] for b in blocks if b.get("type") == "text"), "tools": []})
+            text = "".join(b["text"] for b in blocks if b.get("type") == "text" and not b["text"].startswith("[From the app"))
+            out.append({"role": "user", "text": text, "tools": []})
             continue
         if m["role"] == "user":
             continue  # tool results

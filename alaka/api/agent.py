@@ -4,16 +4,19 @@ data route; the chat opens its own scoped session because it outlives the reques
 import json
 
 import anthropic
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, sessionmaker
 
-from alaka.agent import chat
-from alaka.api.deps import get_current_user_id, get_db, get_engine
+from anthropic.lib.tools import ToolError
+from sqlalchemy import update
+
+from alaka.agent import chat, writes
+from alaka.api.deps import get_current_user_id, get_db, get_engine, get_plaid
 from alaka.core import scope, secrets
 from alaka.core.config import load_config
-from alaka.core.models import AgentConversation
+from alaka.core.models import AgentAction, AgentConversation
 
 router = APIRouter()
 
@@ -99,3 +102,52 @@ def post_chat(req: ChatReq, owner_id: int | None = Depends(get_current_user_id),
             db.close()
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+
+
+# ---- suggested changes: only the person's click gets here. There is no tool for these, so the model cannot call them.
+
+def _claim(db: Session, action_id: str, to: str) -> AgentAction:
+    """Move a proposal out of "proposed" exactly once. The update is conditional (and scoped to the caller), so a
+    second click, a replayed request or someone else's id finds nothing to claim."""
+    now = chat._now()
+    act = db.get(AgentAction, action_id)
+    if act is None:
+        raise HTTPException(404, "not_found")
+    if act.status == "proposed" and act.expires_at <= now:
+        act.status, act.decided_at, act.outcome = "expired", now, "not applied in time"
+        db.commit()
+    if act.status == "expired":
+        raise HTTPException(410, "expired")
+    claimed = db.execute(update(AgentAction).where(AgentAction.id == action_id, AgentAction.status == "proposed",
+                                                   AgentAction.expires_at > now).values(status=to, decided_at=now))
+    db.commit()
+    if claimed.rowcount != 1:
+        raise HTTPException(409, "already_decided")
+    db.refresh(act)
+    return act
+
+
+@router.post("/api/agent/actions/{action_id}/apply")
+def apply_action(action_id: str, request: Request, db: Session = Depends(get_db), engine=Depends(get_engine)):
+    act = _claim(db, action_id, "applying")
+    plaid = None
+    if act.tool == "start_sync":   # only a refresh needs the bank client; built only then
+        plaid = request.app.dependency_overrides.get(get_plaid, get_plaid)()
+    try:
+        outcome = writes.apply(db, load_config(), act.tool, act.args, engine=engine, plaid=plaid)
+    except (ValueError, ToolError) as e:
+        db.rollback()
+        act.status, act.outcome = "failed", str(e.content if isinstance(e, ToolError) else e)
+        db.commit()
+        raise HTTPException(400, act.outcome)
+    act.status, act.outcome = "applied", outcome
+    db.commit()
+    return {"id": act.id, "status": act.status, "outcome": outcome}
+
+
+@router.post("/api/agent/actions/{action_id}/cancel")
+def cancel_action(action_id: str, db: Session = Depends(get_db)):
+    act = _claim(db, action_id, "cancelled")
+    act.outcome = "cancelled by the person"
+    db.commit()
+    return {"id": act.id, "status": act.status}
