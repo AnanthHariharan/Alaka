@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import userEvent from "@testing-library/user-event";
@@ -130,7 +131,8 @@ describe("Ask moving the page", () => {
       </>
     );
   }
-  const show = (findMs = 2000) => render(<MemoryRouter initialEntries={["/overview"]}><Harness findMs={findMs} /></MemoryRouter>);
+  const show = (findMs = 2000) => render(
+    <QueryClientProvider client={new QueryClient()}><MemoryRouter initialEntries={["/overview"]}><Harness findMs={findMs} /></MemoryRouter></QueryClientProvider>);
   const action = (over = {}) => ({ type: "action", id: "toolu_1", name: "highlight_transaction", path: "/cash-flow?month=2026-09&category=food_and_drink&tx=7",
     target: 7, label: "Showing Whole Foods in Cash flow", ...over });
 
@@ -183,5 +185,62 @@ describe("Ask moving the page", () => {
     await waitFor(() => expect(within(nav).getByRole("link", { name: "Wealth" })).toHaveClass("active"));  // the page loads on demand
     expect(screen.getByRole("complementary", { name: "Ask alakā" })).toBeInTheDocument();
     expect(screen.getByText("Moved you to Wealth")).toBeInTheDocument();
+  });
+});
+
+describe("Ask suggesting a change", () => {
+  const proposal = (over = {}) => ({ type: "proposal", id: "p1", tool: "set_budget", title: "Set the Food and drink budget",
+    changes: [{ what: "Food and drink budget", before: "no budget", after: "$600.00 a month" }], notes: [], expires_at: "2026-10-12T20:10:00Z", ...over });
+
+  /** The chat streams one card; the decision endpoints answer from `decisions` and record what was called. */
+  function stubWithCard(card: object, decisions: Record<string, Response>) {
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const path = String(url);
+      calls.push(`${init?.method ?? "GET"} ${path}`);
+      if (path === "/api/agent/chat") {
+        return streamed(sse({ type: "conversation", id: 3, title: "x" }, { type: "text", delta: "I've put that on a card." }, card, { type: "done" }));
+      }
+      return decisions[path] ?? new Response(JSON.stringify({ detail: "no mock" }), { status: 404 });
+    }));
+    return calls;
+  }
+  const json = (body: object, status = 200) => new Response(JSON.stringify(body), { status });
+
+  it("shows exactly what would change, and Apply calls the server once", async () => {
+    const calls = stubWithCard(proposal(), { "/api/agent/actions/p1/apply": json({ id: "p1", status: "applied", outcome: "Budget set." }) });
+    renderPage(<AssistantPanel onClose={() => {}} />);
+    await userEvent.type(screen.getByRole("textbox"), "Budget $600 for food{Enter}");
+    const card = await screen.findByRole("region", { name: "Suggested change: Set the Food and drink budget" });
+    expect(within(card).getByText("no budget")).toHaveClass("was");
+    expect(within(card).getByText("$600.00 a month")).toHaveClass("now");
+    expect(calls.filter((c) => c.includes("/actions/"))).toEqual([]);                      // nothing happens on its own
+    await userEvent.click(within(card).getByRole("button", { name: "Apply" }));
+    expect(await within(card).findByRole("status")).toHaveTextContent("Applied. Budget set.");
+    expect(within(card).queryByRole("button", { name: "Apply" })).not.toBeInTheDocument();
+    expect(calls.filter((c) => c.includes("/actions/"))).toEqual(["POST /api/agent/actions/p1/apply"]);
+  });
+
+  it("Cancel sends a cancel, not an apply", async () => {
+    const calls = stubWithCard(proposal(), { "/api/agent/actions/p1/cancel": json({ id: "p1", status: "cancelled" }) });
+    renderPage(<AssistantPanel onClose={() => {}} />);
+    await userEvent.type(screen.getByRole("textbox"), "Budget{Enter}");
+    const card = await screen.findByRole("region", { name: /Suggested change/ });
+    await userEvent.click(within(card).getByRole("button", { name: "Cancel" }));
+    expect(await within(card).findByRole("status")).toHaveTextContent("Cancelled. Nothing changed.");
+    expect(calls.filter((c) => c.includes("/actions/"))).toEqual(["POST /api/agent/actions/p1/cancel"]);
+  });
+
+  it("an expired card says so; a rule is spelled out; text from the data is never markup", async () => {
+    stubWithCard(proposal({ title: "Re-file <img src=x onerror=alert(1)> · -$5.00", tool: "recategorize",
+      notes: ["Also creates a rule: from now on, transactions from “Cafe A” are filed as Spending · Travel."] }),
+    { "/api/agent/actions/p1/apply": json({ detail: "expired" }, 410) });
+    renderPage(<AssistantPanel onClose={() => {}} />);
+    await userEvent.type(screen.getByRole("textbox"), "Refile{Enter}");
+    const card = await screen.findByRole("region", { name: /Suggested change/ });
+    expect(card.querySelector("img")).toBeNull();
+    expect(within(card).getByText(/Also creates a rule/)).toBeInTheDocument();
+    await userEvent.click(within(card).getByRole("button", { name: "Apply" }));
+    expect(await within(card).findByRole("status")).toHaveTextContent("expired, so nothing changed");
   });
 });

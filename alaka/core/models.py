@@ -236,4 +236,22 @@ class AgentMessage(OwnedMixin, Base):
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
 
 
+
+class AgentAction(OwnedMixin, Base):
+    """A change the assistant suggested (agent/writes.py), shown to the person as a card. Single use: it runs only when
+    they press Apply (POST /api/agent/actions/{id}/apply), before it expires; and it stays as the record of what the
+    assistant changed on their say-so."""
+    __tablename__ = "agent_actions"
+    id: Mapped[str] = mapped_column(String, primary_key=True)  # random and unguessable, never a counter
+    conversation_id: Mapped[int] = mapped_column(ForeignKey("agent_conversations.id"), index=True)
+    tool: Mapped[str] = mapped_column(String)
+    args: Mapped[dict] = mapped_column(JsonType)
+    preview: Mapped[dict] = mapped_column(JsonType)  # exactly what the card showed: title, before and after, notes
+    status: Mapped[str] = mapped_column(String)  # proposed | applying | applied | cancelled | expired | failed
+    created_at: Mapped[datetime] = mapped_column(DateTime)  # naive UTC
+    expires_at: Mapped[datetime] = mapped_column(DateTime)  # naive UTC
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime)
+    outcome: Mapped[str | None] = mapped_column(String)  # what happened, or why it could not be done
+    reported: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())  # the model has been told the outcome
+
 from alaka.core import scope  # noqa: E402,F401  (registers the isolation hooks: importing the models is enough to get them)
