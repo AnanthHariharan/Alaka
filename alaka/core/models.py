@@ -220,6 +220,9 @@ class AgentConversation(OwnedMixin, Base):
     title: Mapped[str] = mapped_column(String)  # the start of the first question
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    # A reply paused on screen tools the browser is carrying out (agent/actions.py): the results gathered so far, and
+    # the calls still waiting for the browser's word. Null when nothing is waiting.
+    pending: Mapped[dict | None] = mapped_column(JsonType)
 
 
 class AgentMessage(OwnedMixin, Base):

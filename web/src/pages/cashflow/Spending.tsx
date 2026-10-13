@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../../api";
 import { MonthBars } from "../../components/charts";
 import { useToast } from "../../components/toast";
@@ -33,6 +34,11 @@ export default function Spending({ month }: { month: string }) {
   const [account, setAccount] = useState<number | null>(null);
   const [basis, setBasis] = useState<Basis>("net");
   const [open, setOpen] = useState<string | null>(null);
+  // The assistant (and any link) can point at one transaction: ?category=…&tx=… opens that category and marks the row.
+  const [params] = useSearchParams();
+  const wantCategory = params.get("category");
+  const wantTx = Number(params.get("tx")) || null;
+  useEffect(() => { if (wantCategory) setOpen(wantCategory); }, [wantCategory, wantTx]);
   const today = todayIso();
   const end = month === currentMonth() ? today : monthEnd(month);
   const cmp = comparisonRange(month, today);
@@ -100,7 +106,7 @@ export default function Spending({ month }: { month: string }) {
                           <span className="amt-col"><b className="amt">{formatWhole(r.cents)}</b><Change cents={prev ? r.cents - r.before : null} /></span>
                           <svg className="i chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6" /></svg>
                         </button>
-                        {open === r.category ? <Transactions month={month} category={r.category} accounts={ids} /> : null}
+                        {open === r.category ? <Transactions month={month} category={r.category} accounts={ids} highlight={wantTx} /> : null}
                       </li>
                     ))}
                   </ul>
@@ -132,7 +138,7 @@ function Change({ cents }: { cents: number | null }) {
     : <span className="pos">↓ <span className="amt">{formatWhole(-cents)}</span></span>;
 }
 
-function Transactions({ month, category, accounts }: { month: string; category: string; accounts: number[] }) {
+function Transactions({ month, category, accounts, highlight }: { month: string; category: string; accounts: number[]; highlight: number | null }) {
   const qc = useQueryClient();
   const [toast, show] = useToast();
   const q = useQuery({ queryKey: ["drill", month, category, accounts], queryFn: () => api.get<DrillTx[]>("/api/insights/transactions", { month, category, account_id: accounts }) });
@@ -150,7 +156,8 @@ function Transactions({ month, category, accounts }: { month: string; category: 
         {(rows) => rows.length === 0 ? <p className="muted small" style={{ margin: "10px 0" }}>No transactions.</p> : (
           <ul className="txs">
             {rows.map((t) => (
-              <li key={t.id}>
+              <li key={t.id} data-tx={t.id} className={t.id === highlight ? "flash" : undefined}
+                  ref={t.id === highlight ? (el) => el?.scrollIntoView?.({ block: "center", behavior: "smooth" }) : undefined}>
                 <span className="d">{formatDay(t.date)}</span>
                 <span className="m">{t.merchant}
                   <small>{t.account}{t.status === "needs_review" || t.status === "flagged" ? <> · <span className="sorting">still being sorted</span></> : null}{t.flow_type === "refund" ? " · refund" : ""}</small>

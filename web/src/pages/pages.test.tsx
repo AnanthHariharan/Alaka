@@ -36,6 +36,14 @@ describe("Review (Inbox)", () => {
     expect(within(card).queryByText(/0\.96/)).not.toBeInTheDocument();
   });
 
+  it("?tx= brings that transaction to the front (how the assistant opens one)", async () => {
+    mockApi(reviewRoutes([item(), item({ id: 8, merchant: "Netflix", description: "NETFLIX.COM", amount_cents: -1549, amount: "-$15.49" })]));
+    renderPage(<Review undoMs={0} />, "/review?tx=8");
+    const card = await screen.findByRole("article", { name: /netflix/i });
+    expect(card).toHaveAttribute("data-tx", "8");
+    expect(screen.queryByRole("article", { name: /amazon/i })).not.toBeInTheDocument();
+  });
+
   it("'Looks right' keeps the suggestion and posts to accept", async () => {
     const calls = mockApi({ ...reviewRoutes([item()]), "POST /api/review/7/accept": { ok: true, remaining: 0 } });
     renderPage(<Review undoMs={0} />);
@@ -192,6 +200,15 @@ describe("Cash flow: Spending", () => {
     expect(await screen.findByText("Whole Foods")).toBeInTheDocument();
     expect(screen.getByText(/still being sorted/i)).toBeInTheDocument();
     expect(calls.find((c) => c.path === "/api/insights/transactions")).toBeTruthy();
+  });
+
+  it("an address naming a transaction opens its category and marks the row (how the assistant shows one)", async () => {
+    mockApi(routes());
+    renderPage(<App />, "/cash-flow?category=food_and_drink&tx=31");
+    const row = (await screen.findByText("Whole Foods")).closest("li");
+    expect(row).toHaveClass("flash");
+    expect(row).toHaveAttribute("data-tx", "31");
+    expect(screen.getByRole("button", { name: /food and drink/i })).toHaveAttribute("aria-expanded", "true");
   });
 
   it("moving a transaction to another category sends a correction that keeps its tags", async () => {
