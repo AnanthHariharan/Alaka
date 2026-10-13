@@ -1,21 +1,40 @@
 import { useQuery } from "@tanstack/react-query";
 import { Fragment, useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useNavigate } from "react-router-dom";
 import { api, ApiError } from "../api";
 
 /**
  * The assistant: a side panel where the person asks questions about their own money in plain words. It can look things
- * up (the lookups show as a running list under each answer) but it cannot change anything. Hidden entirely until the
- * server says it is set up (GET /api/agent).
+ * up (the lookups show as a running list under each answer) and move the page to show something ("Moved you to Cash
+ * flow"), but it cannot change anything. Hidden entirely until the server says it is set up (GET /api/agent).
+ *
+ * Moving the page is a round trip: the server checks the move and sends an `action`, the panel carries it out here with
+ * the router (the panel lives outside the routes, so it stays open), waits until what it was asked to show is on the
+ * page, and posts back a one-line report so the answer can carry on.
  */
 
-type Step = { id: string; label: string; status: "running" | "done" | "failed" };
+type Step = { id: string; label: string; status: "running" | "done" | "failed"; move?: boolean };
+type Action = { type: "action"; id: string; name: string; path: string; target: number | null; label: string };
+type Report = { id: string; ok: boolean; note: string };
 type Turn = { question: string; answer: string; steps: Step[]; error?: string; pending: boolean };
 type Event =
   | { type: "conversation"; id: number; title: string }
   | { type: "text"; delta: string }
   | { type: "tool"; id: string; name?: string; label?: string; status: Step["status"] }
+  | Action
   | { type: "error"; message: string }
   | { type: "done" };
+
+const MAX_ROUNDS = 5; // moves per question, a backstop: the server allows few steps anyway
+
+async function appears(selector: string, ms: number): Promise<boolean> {
+  const until = Date.now() + ms;
+  for (;;) {
+    if (document.querySelector(selector)) return true;
+    if (Date.now() >= until) return false;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
 
 const STARTERS = ["How much have I spent this month?", "What subscriptions am I paying for?", "Anything unusual lately?"];
 
@@ -47,7 +66,9 @@ export function Prose({ text }: { text: string }) {
   );
 }
 
-export function AssistantPanel({ onClose }: { onClose: () => void }) {
+/** `findMs`: how long to wait for a transaction to appear after moving the page, before reporting it was not found. */
+export function AssistantPanel({ onClose, findMs = 5000 }: { onClose: () => void; findMs?: number }) {
+  const navigate = useNavigate();
   const [turns, setTurns] = useState<Turn[]>([]);
   const [conversation, setConversation] = useState<number | null>(null);
   const [draft, setDraft] = useState("");
@@ -66,7 +87,19 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
     else if (e.type === "text") update((t) => ({ ...t, answer: t.answer + e.delta }));
     else if (e.type === "tool" && e.status === "running") update((t) => ({ ...t, steps: [...t.steps, { id: e.id, label: e.label ?? "Looking something up", status: "running" }] }));
     else if (e.type === "tool") update((t) => ({ ...t, steps: t.steps.map((s) => (s.id === e.id ? { ...s, status: e.status } : s)) }));
+    else if (e.type === "action") update((t) => ({ ...t, steps: [...t.steps, { id: e.id, label: e.label, status: "running", move: true }] }));
     else if (e.type === "error") update((t) => ({ ...t, error: e.message }));
+  }
+
+  async function perform(a: Action): Promise<Report> {
+    navigate(a.path);
+    let report: Report = { id: a.id, ok: true, note: "navigated" };
+    if (a.target !== null) {
+      const found = await appears(`[data-tx~="${a.target}"]`, findMs);
+      report = found ? { id: a.id, ok: true, note: "shown on the page" } : { id: a.id, ok: false, note: "not found on the page (it may be filtered out)" };
+    }
+    update((t) => ({ ...t, steps: t.steps.map((s) => (s.id === a.id ? { ...s, status: report.ok ? "done" : "failed" } : s)) }));
+    return report;
   }
 
   async function ask(question: string) {
@@ -74,8 +107,22 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
     if (!q || busy) return;
     setDraft("");
     setTurns((ts) => [...ts, { question: q, answer: "", steps: [], pending: true }]);
+    let conv = conversation;
+    let body: object = { message: q, conversation_id: conv };
     try {
-      await api.stream("/api/agent/chat", { message: q, conversation_id: conversation }, onEvent);
+      for (let round = 0; round < MAX_ROUNDS; round++) {
+        const actions: Action[] = [];
+        await api.stream("/api/agent/chat", body, (raw) => {
+          const e = raw as Event;
+          if (e.type === "conversation") conv = e.id;
+          if (e.type === "action") actions.push(e);
+          onEvent(e);
+        });
+        if (!actions.length) break;
+        const reports: Report[] = [];
+        for (const a of actions) reports.push(await perform(a));
+        body = { conversation_id: conv, reports };
+      }
     } catch (err) {
       update((t) => ({ ...t, error: err instanceof ApiError ? err.message : "Something went wrong. Please try again." }));
     } finally {
@@ -119,8 +166,12 @@ export function AssistantPanel({ onClose }: { onClose: () => void }) {
           <section key={i} className="assistant-turn" aria-busy={t.pending}>
             <p className="assistant-q">{t.question}</p>
             {t.steps.length ? (
-              <ul className="assistant-steps" aria-label="Lookups">
-                {t.steps.map((s) => <li key={s.id} className={s.status}>{s.label}{s.status === "failed" ? " (couldn't read this)" : ""}</li>)}
+              <ul className="assistant-steps" aria-label="Steps">
+                {t.steps.map((s) => (
+                  <li key={s.id} className={s.move ? `${s.status} move` : s.status}>
+                    {s.label}{s.status === "failed" ? (s.move ? " (couldn't find it on the page)" : " (couldn't read this)") : ""}
+                  </li>
+                ))}
               </ul>
             ) : null}
             {t.answer ? <div className="assistant-a"><Prose text={t.answer} /></div> : t.pending && !t.steps.length ? <p className="assistant-wait">Thinking…</p> : null}

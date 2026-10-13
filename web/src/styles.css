@@ -737,6 +737,8 @@ button.assistant-close:hover { background: none; color: var(--fg); }
 .assistant-steps li { position: relative; padding-left: 16px; }
 .assistant-steps li::before { content: ""; position: absolute; left: 2px; top: .78em; width: 8px; border-top: 1px solid var(--gold); }
 .assistant-steps li.failed { color: var(--bad); }
+.assistant-steps li.move { color: var(--accent-ink); }   /* "Moved you to Cash flow": the page changed under you */
+.assistant-steps li.move::before { width: 6px; height: 6px; top: .55em; border: 0; border-right: 1px solid var(--gold); border-top: 1px solid var(--gold); transform: rotate(45deg); left: 1px; }
 @media (prefers-reduced-motion: no-preference) {
   .assistant-steps li.running { animation: assistant-pulse 1.2s ease-in-out infinite; }
 }
@@ -762,3 +764,10 @@ button.assistant-close:hover { background: none; color: var(--fg); }
   .assistant { z-index: 5; width: 100%; border-left: 0; padding-top: env(safe-area-inset-top, 0px); padding-bottom: env(safe-area-inset-bottom, 0px); }
   .assistant-head { padding-top: 18px; }
 }
+
+/* A transaction the assistant (or a link) pointed at: marked in the ledger like a tick in the margin, then left be. */
+.txs li.flash { background: var(--tint-strong); box-shadow: inset 2px 0 0 var(--accent); margin-inline: -12px; padding-inline: 12px; }
+@media (prefers-reduced-motion: no-preference) {
+  .txs li.flash { animation: assistant-flash 2.4s ease-out 1; }
+}
+@keyframes assistant-flash { from { background: color-mix(in srgb, var(--gold) 30%, transparent); } }

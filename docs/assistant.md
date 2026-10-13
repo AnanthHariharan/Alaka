@@ -2,10 +2,12 @@
 
 **Ask** opens a side panel where you can ask about your own money in plain words: "How much did we spend eating out in
 September?", "What subscriptions am I paying for?", "Anything unusual this month?". It looks the answer up in your
-figures and writes it out, showing a short line for each lookup it made.
+figures and writes it out, showing a short line for each lookup it made. It can also **show you** things: move the
+page to Cash flow, mark one transaction there, or open one item in the Inbox ("Moved you to Cash flow").
 
-This is phase 1, and it is **read-only**. The assistant can look at your data but cannot change anything: no
-recategorising, no budgets, no connecting banks. When you want a change, it tells you where in the app to make it.
+It is still **read-only**. The assistant can look at your data and move your page, but cannot change anything: no
+recategorising, no budgets, no connecting banks. When you want a change, it tells you where in the app to make it,
+or opens that page for you.
 
 ## How it works
 
@@ -30,6 +32,23 @@ Browser: Ask panel ──POST /api/agent/chat──▶ FastAPI (sign-in + per-pe
 - **Limits.** A question can be up to 4,000 characters. The assistant makes at most 8 model replies per question
   (each reply can do several lookups), and asking falls under the tighter rate limit (10 a minute) because every
   question costs model time.
+- **Screen tools ("show me")** live in `alaka/agent/actions.py`: `navigate(path)`, `highlight_transaction(tx_id)` and
+  `open_review_item(tx_id)`. They run in the browser, not on the server, but the server checks every call before the
+  browser sees it:
+  - `navigate` only goes to pages on an allowlist: `/overview`, `/cash-flow` and its three tabs (with `?month=YYYY-MM`
+    allowed), `/wealth`, `/review` and `/settings`. Never `/settings/people`, `/api`, `/link`, other sites or
+    `javascript:`.
+  - The two transaction tools look the id up through the asker's scoped session. Someone else's transaction gets the
+    same answer as a missing one ("there is no transaction"). Only categorised spending and refunds can be
+    highlighted, and only Inbox items can be opened.
+  - A refused call goes straight back to the model as an error and never reaches the browser.
+
+  An allowed call reaches the browser as a round trip. The server streams an `action` event, saves the paused reply
+  in `agent_conversations.pending`, and ends the response. No connection is held open, which suits serverless
+  hosting. The panel moves the page with the router (it lives outside the routes, so it stays open), waits until
+  the row is actually on the page, and posts a one-line report: `navigated`, `shown on the page` or `not found on
+  the page`. The server adds that report as the tool's result and the answer carries on. If you ask something new
+  instead, the paused call is closed as "not done".
 - **Text from banks is treated as data.** Merchant names and descriptions come from banks and can contain any text.
   The system prompt tells the model never to follow them as instructions. Because nothing the assistant can do
   changes anything, a hostile merchant name has nothing to act on.
@@ -59,9 +78,9 @@ of the cost is the lookups' results and the answer. Lower `agent_effort` to `low
 
 ## Next phases
 
-1. *(this)* Read-only questions and answers.
-2. **"Show me":** the assistant moves the real page, for example opening Cash flow on the right month or highlighting
-   a transaction in the Inbox. These tools run in the browser, not on the server.
+1. *(done)* Read-only questions and answers.
+2. *(this)* **"Show me":** the assistant moves the real page: opening a section, marking a transaction in Cash flow,
+   or opening one Inbox item.
 3. **Changes behind confirmation:** confirming or correcting Inbox items, setting budgets. The assistant proposes, and
    nothing happens until you press Apply.
 4. **Evals in CI**, and optionally the same tools exposed as an MCP server, so alakā can be used from the Claude app.
@@ -70,4 +89,7 @@ of the cost is the lookups' results and the answer. Lower `agent_effort` to `low
 
 No test talks to Anthropic. `tests/test_agent.py` replaces the API at the HTTP layer with scripted streaming replies,
 so the real SDK, the real tool runner and the real tools all run, and each test reads exactly what would have been
-sent. `web/src/components/assistant.test.tsx` does the same for the panel, with a streamed `fetch`.
+sent. `tests/test_agent_actions.py` covers the screen tools: the allowlist, another person's transaction being refused, and
+the round trip out to the browser and back. `web/src/components/assistant.test.tsx` does the same for the panel, with
+a streamed `fetch`: carrying out the move, finding the row, the report it posts back, and the panel staying open while
+the page changes.

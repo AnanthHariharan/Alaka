@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../api";
 import { Alert, Async, PageHeader } from "../components/ui";
 import { PrivacyToggle } from "../components/privacy";
@@ -74,7 +74,12 @@ function Sorter({ list, options, audit, setAudit, undoMs }: { list: ReviewItem[]
   const pending = useRef<Pending | null>(null);
 
   const remaining = groups.filter((g) => g.items.some((i) => !done.has(i.id)));
-  const ordered = [...remaining.filter((g) => !skipped.includes(g.key)), ...skipped.map((k) => remaining.find((g) => g.key === k)).filter((g): g is Group => !!g)];
+  const queue = [...remaining.filter((g) => !skipped.includes(g.key)), ...skipped.map((k) => remaining.find((g) => g.key === k)).filter((g): g is Group => !!g)];
+  // ?tx=… (the assistant's "open this one") brings that transaction's group to the front until it is decided.
+  const [params] = useSearchParams();
+  const focus = Number(params.get("tx")) || null;
+  const wanted = focus ? queue.find((g) => g.items.some((i) => i.id === focus)) : undefined;
+  const ordered = wanted ? [wanted, ...queue.filter((g) => g !== wanted)] : queue;
   const current = ordered[0];
   const doneCount = list.filter((i) => done.has(i.id)).length;
   const left = list.length - doneCount;
@@ -239,7 +244,7 @@ function Card({ group, options, onSave, onSkip, onUndo, canSkip }: {
   });
 
   return (
-    <article className="card sort-card" aria-label={`${first.merchant} ${formatCents(total)}`}>
+    <article className="card sort-card" data-tx={group.items.map((i) => i.id).join(" ")} aria-label={`${first.merchant} ${formatCents(total)}`}>
       <div className="head">
         <div className="merchant">{first.merchant}</div>
         <div className="amount amt">{formatCents(total)}</div>

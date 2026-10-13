@@ -24,9 +24,18 @@ def get_anthropic() -> anthropic.Anthropic | None:
     return anthropic.Anthropic(api_key=key, timeout=120.0) if key else None
 
 
+class Report(BaseModel):
+    """The browser's word on one screen tool it carried out (agent/actions.py)."""
+    id: str = Field(max_length=100)
+    ok: bool
+    note: str = Field(max_length=200)
+
+
 class ChatReq(BaseModel):
-    message: str = Field(min_length=1, max_length=4000)
+    """A new question (`message`), or the browser reporting back on screen tools (`reports`) so the answer can go on."""
+    message: str | None = Field(default=None, min_length=1, max_length=4000)
     conversation_id: int | None = None
+    reports: list[Report] | None = Field(default=None, min_length=1, max_length=5)
 
 
 def _sse(event: dict) -> str:
@@ -58,11 +67,22 @@ def post_chat(req: ChatReq, owner_id: int | None = Depends(get_current_user_id),
         raise HTTPException(401, "unauthorized")
     if client is None:
         raise HTTPException(503, "assistant_not_configured")
-    if not req.message.strip():
+    if (req.message is None) == (req.reports is None):
+        raise HTTPException(422, "send a message or reports, not both")
+    if req.message is not None and not req.message.strip():
         raise HTTPException(422, "empty_message")
+    if req.reports is not None and req.conversation_id is None:
+        raise HTTPException(422, "reports need a conversation_id")
     db = scope.bind(sessionmaker(engine, expire_on_commit=False)(), owner_id)
     try:
-        conv = chat.open_conversation(db, req.conversation_id, req.message)
+        conv = chat.open_conversation(db, req.conversation_id, req.message or "")
+        if req.reports is None:
+            turn = chat.run_turn(client, db, load_config(), conv, req.message.strip())
+        else:
+            reports = {r.id: (r.ok, r.note.strip() or ("done" if r.ok else "not done")) for r in req.reports}
+            if not conv.pending or set(reports) != set(conv.pending["waiting"]):
+                raise HTTPException(409, "nothing_to_continue")
+            turn = chat.resume(client, db, load_config(), conv, reports)
     except LookupError:
         db.close()
         raise HTTPException(404, "not_found")
@@ -73,7 +93,7 @@ def post_chat(req: ChatReq, owner_id: int | None = Depends(get_current_user_id),
     def events():
         try:
             yield _sse({"type": "conversation", "id": conv.id, "title": conv.title})
-            for e in chat.run_turn(client, db, load_config(), conv, req.message.strip()):
+            for e in turn:
                 yield _sse(e)
         finally:
             db.close()
