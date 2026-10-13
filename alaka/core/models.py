@@ -213,4 +213,24 @@ class SyncLock(Base):
     locked_until: Mapped[datetime | None] = mapped_column(DateTime)  # naive UTC
 
 
+class AgentConversation(OwnedMixin, Base):
+    """One chat with the assistant (alaka/agent)."""
+    __tablename__ = "agent_conversations"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String)  # the start of the first question
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class AgentMessage(OwnedMixin, Base):
+    """One message of a chat, exactly as the model API takes it back (`content` is its list of blocks: text, tool calls
+    and results, and the model's thinking blocks, which must be replayed unchanged). Append-only."""
+    __tablename__ = "agent_messages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    conversation_id: Mapped[int] = mapped_column(ForeignKey("agent_conversations.id"), index=True)
+    role: Mapped[str] = mapped_column(String)  # user | assistant
+    content: Mapped[list] = mapped_column(JsonType)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
 from alaka.core import scope  # noqa: E402,F401  (registers the isolation hooks: importing the models is enough to get them)

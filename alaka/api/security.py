@@ -14,7 +14,7 @@ from alaka.core.config import Config
 
 STATE_CHANGING = {"POST", "PUT", "PATCH", "DELETE"}
 # Expensive or account-affecting operations get the tight limit. Reads (e.g. polling /api/sync/runs) do not.
-SENSITIVE_WRITE_PREFIXES = ("/api/sync", "/api/link", "/api/dev", "/api/items")
+SENSITIVE_WRITE_PREFIXES = ("/api/sync", "/api/link", "/api/dev", "/api/items", "/api/agent")  # /api/agent: each message costs model time
 SENSITIVE_ANY_PREFIXES = ("/api/cron",)
 SENSITIVE_LIMIT_PER_MINUTE = 10
 

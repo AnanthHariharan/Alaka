@@ -27,6 +27,8 @@ class Config(BaseModel):
     database_url: str = "sqlite:///data/alaka.db"
     jev_model: str = "jev-latest"
     jev_concurrency: int = 8
+    agent_model: str = "claude-opus-5-5"  # the assistant (alaka/agent)
+    agent_effort: str = "medium"  # low | medium | high: how hard it thinks per answer (cost and speed)
     thresholds: Thresholds = Thresholds()
     match_window_days: int = 5
     refund_window_days: int = 90

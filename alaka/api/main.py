@@ -3,7 +3,7 @@ from pathlib import Path
 from fastapi import Depends, FastAPI
 from fastapi.staticfiles import StaticFiles
 
-from alaka.api import accounts, admin, cron, dev, insights, links, me, review, security, spa, sync
+from alaka.api import accounts, admin, agent, cron, dev, insights, links, me, review, security, spa, sync
 from alaka.api.deps import get_current_user_id
 from alaka.core.config import ROOT, Config, load_config
 
@@ -20,7 +20,7 @@ def create_app(cfg: Config | None = None, web_dist: Path | None = None) -> FastA
     app.add_middleware(security.RateLimitMiddleware, cfg=cfg)
     app.add_middleware(security.SecurityHeadersMiddleware, cfg=cfg)
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
-    for r in (links.router, me.router, admin.router, accounts.router, sync.router, review.router, insights.router, cron.router):
+    for r in (links.router, me.router, admin.router, accounts.router, sync.router, review.router, insights.router, agent.router, cron.router):
         app.include_router(r)
     if not prod:  # the sandbox shortcut must not exist in production
         app.include_router(dev.router)
