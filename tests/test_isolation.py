@@ -208,7 +208,7 @@ def test_every_read_endpoint_shows_me_only_me(api):
                      "/api/insights/subscriptions", "/api/insights/unusual", "/api/budgets", "/api/budgets/status",
                      "/api/accuracy", "/api/sync/runs", "/api/link/connected",
                      "/api/insights/spending?start=2026-01-01&end=2026-12-31", "/api/insights/cashflow?start=2026-01-01&end=2026-12-31",
-                     "/api/insights/transactions?month=2026-03"):
+                     "/api/insights/transactions?month=2026-03", "/api/agent/conversations"):
             r = client.get(path)
             assert r.status_code == 200, (path, r.text)
             body = r.text

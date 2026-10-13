@@ -1,8 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense, useSyncExternalStore, type ReactNode } from "react";
+import { lazy, Suspense, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Link, Navigate, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import { api } from "./api";
 import { HOME_IN_APP, pendingDestination, useAuth } from "./auth";
+import { AskButton, AssistantPanel, useAssistant } from "./components/assistant";
 import { Alert, Loading, NotFound } from "./components/ui";
 import Landing from "./pages/Landing";
 import Overview from "./pages/Overview";
@@ -87,11 +88,19 @@ function Shell() {
   const overview = useQuery({ queryKey: ["overview"], queryFn: () => api.get<OverviewData>("/api/insights/overview") });
   const sync = overview.data?.last_sync;
   const waiting = count.data?.total ?? 0;
+  const canAsk = useAssistant();
+  const [asking, setAsking] = useState(false);
+  const opener = useRef<HTMLElement | null>(null);
+  const toggleAsk = (e: { currentTarget: HTMLElement }) => { opener.current = e.currentTarget; setAsking((a) => !a); };
+  const closeAsk = () => { setAsking(false); opener.current?.focus(); };
   return (
-    <div className="layout">
+    <div className={asking ? "layout asking" : "layout"}>
       <header className="mobile-head">
         <Link to={HOME_IN_APP} className="brand" aria-label="alakā, overview">alakā</Link>
-        <NavLink to="/settings" className="settings-link" aria-label="Settings">{ICONS.settings}</NavLink>
+        <span className="row">
+          {canAsk ? <AskButton open={asking} onClick={toggleAsk} label="Ask" /> : null}
+          <NavLink to="/settings" className="settings-link" aria-label="Settings">{ICONS.settings}</NavLink>
+        </span>
       </header>
       <nav className="nav" aria-label="Main">
         <Link to={HOME_IN_APP} className="brand" aria-label="alakā, overview">alakā</Link>
@@ -102,6 +111,7 @@ function Shell() {
           </NavLink>
         ))}
         <div className="nav-spacer" />
+        {canAsk ? <AskButton open={asking} onClick={toggleAsk}><span className="label">Ask</span></AskButton> : null}
         <NavLink to="/settings" className="side-only">{ICONS.settings}<span className="label">Settings</span></NavLink>
         {sync ? <div className="nav-foot"><b>Updated {timeAgo(sync.finished_at)}</b>{sync.status === "ok" ? "Synced automatically each day" : "The last update didn't finish"}</div> : null}
       </nav>
@@ -120,6 +130,7 @@ function Shell() {
         </Routes>
         </Suspense>
       </main>
+      {asking ? <AssistantPanel onClose={closeAsk} /> : null}
     </div>
   );
 }

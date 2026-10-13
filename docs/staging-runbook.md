@@ -90,6 +90,7 @@ Developers → API → **Allowed redirect URIs** → add `https://alaka-staging.
 | `PLAID_CLIENT_ID` | from the Plaid Dashboard |
 | `PLAID_SECRET_SANDBOX` | the **Sandbox** secret from the Plaid Dashboard |
 | `TYPESAFE_API_KEY` | your Jev key |
+| `ANTHROPIC_API_KEY` | optional: turns on the assistant (Ask); see `docs/assistant.md` |
 | `FERNET_MASTER_KEY` | from step 1 |
 | `CRON_SECRET` | from step 1 |
 | `HEALTHCHECK_PING_URL` | the *refresh* check's ping URL |
