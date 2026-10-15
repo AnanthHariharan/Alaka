@@ -49,12 +49,16 @@ class _IsolatedKeyring(KeyringBackend):
 
 
 @pytest.fixture(autouse=True)
-def default_test_user():
+def default_test_user(request):
     """Most tests are about one person's data and just open a session. Give a session that was never bound to anyone
     user 1, so they don't each have to. Production has no such default: an unbound session raises ScopeError.
     A test that wants to see that (or to act as someone else) sets session.info["owner_id"] itself, even to None."""
     from sqlalchemy import event
     from sqlalchemy.orm import Session
+
+    if request.node.get_closest_marker("no_default_user"):   # for tools that must work with no person at all
+        yield
+        return
 
     def bind_default(session, *_):
         session.info.setdefault("owner_id", 1)

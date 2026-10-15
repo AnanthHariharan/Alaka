@@ -110,7 +110,7 @@ def restore(blob: bytes, identity: str, target: Engine, create_schema: bool = Fa
     manifest, rows = _decrypt(blob, identity)
     if create_schema:
         Base.metadata.create_all(target)
-    with Session(target) as s:
+    with target.connect() as s:   # a plain connection, not an ORM session: this tool works on whole databases, not on one person's
         for t in Base.metadata.sorted_tables:
             if s.execute(select(t).limit(1)).first() is not None:
                 raise BackupError(f"target table {t.name} is not empty; refusing to restore into a database with data")
@@ -162,3 +162,49 @@ def write_secret_file(path: str, content: str) -> None:
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write(content + "\n")
+
+
+ROLE_NAME = __import__("re").compile(r"^[a-z_][a-z0-9_]{0,30}$")
+
+
+def make_readonly_role(owner_engine: Engine, role: str = "alaka_backup") -> str:
+    """Create (or reset) a login that can only READ the database, and return its connection URL.
+
+    The nightly backup job needs nothing more, so a leaked credential can neither change nor delete anything. Run with
+    the owner's engine. The password is random and exists only inside the returned URL (the caller must not print it).
+    Proves the result before returning: the new login can read, and cannot write or create tables."""
+    import secrets as _secrets
+
+    from sqlalchemy import text
+    from sqlalchemy.engine import make_url
+
+    if owner_engine.dialect.name != "postgresql":
+        raise BackupError("a read-only role only makes sense on Postgres")
+    if not ROLE_NAME.match(role):
+        raise BackupError("role name must be lowercase letters, digits and underscores")
+    password = _secrets.token_urlsafe(24)                      # URL-safe, so it can sit inside a connection string
+    with owner_engine.connect().execution_options(isolation_level="AUTOCOMMIT") as c:
+        exists = c.execute(text("select 1 from pg_roles where rolname = :r"), {"r": role}).scalar()
+        c.exec_driver_sql(f'{"ALTER" if exists else "CREATE"} ROLE "{role}" WITH LOGIN PASSWORD \'{password}\' NOSUPERUSER NOCREATEDB NOCREATEROLE')
+        db = c.execute(text("select current_database()")).scalar()
+        owner = c.execute(text("select current_user")).scalar()
+        for stmt in (f'REVOKE ALL ON SCHEMA public FROM "{role}"', f'REVOKE ALL ON ALL TABLES IN SCHEMA public FROM "{role}"',
+                     f'GRANT CONNECT ON DATABASE "{db}" TO "{role}"', f'GRANT USAGE ON SCHEMA public TO "{role}"',
+                     f'GRANT SELECT ON ALL TABLES IN SCHEMA public TO "{role}"',
+                     f'ALTER DEFAULT PRIVILEGES FOR ROLE "{owner}" IN SCHEMA public GRANT SELECT ON TABLES TO "{role}"'):
+            c.exec_driver_sql(stmt)
+    url = make_url(owner_engine.url.render_as_string(hide_password=False)).set(username=role, password=password)
+    ro = create_engine(url, poolclass=__import__("sqlalchemy.pool", fromlist=["NullPool"]).NullPool)
+    try:
+        with ro.connect() as c:
+            c.execute(text("select count(*) from users"))        # can read
+        for forbidden in ("create table _alaka_probe (i int)", "update users set name = name", "delete from users"):
+            try:
+                with ro.begin() as c:
+                    c.exec_driver_sql(forbidden)
+            except Exception:
+                continue
+            raise BackupError(f"the backup login can write ({forbidden.split()[0]}); refusing to use it")
+    finally:
+        ro.dispose()
+    return url.render_as_string(hide_password=False)
